@@ -1,0 +1,72 @@
+═══════════════════════════════════════════════════════════
+    COMMENT SE CONNECTER EN TANT QU'ADMIN
+    Guide étape par étape - TRÈS SIMPLE
+═══════════════════════════════════════════════════════════
+
+ÉTAPE 1 : CRÉER LE COMPTE ADMIN
+───────────────────────────────────────────────────────────
+
+1. Dans votre dossier projet, trouvez le fichier :
+   → CREER_ADMIN.bat
+
+2. Double-cliquez dessus
+
+3. Si une fenêtre s'ouvre et demande un mot de passe :
+   → Tapez votre mot de passe MySQL (celui que vous utilisez 
+     pour accéder à MySQL)
+   → Appuyez sur ENTRÉE
+
+4. Attendez quelques secondes
+
+5. Si vous voyez "Admin créé avec succès" → ✅ C'EST BON !
+
+
+ÉTAPE 2 : SE CONNECTER
+───────────────────────────────────────────────────────────
+
+1. Ouvrez votre application dans le navigateur
+   (normalement : http://localhost:5173)
+
+2. Sur la page de connexion, remplissez :
+
+   Email :    admin@kaydiague.sn
+   
+   Mot de passe :    password
+
+3. Cliquez sur "Se Connecter"
+
+4. ✅ VOUS ÊTES ADMIN !
+
+
+═══════════════════════════════════════════════════════════
+                    IDENTIFIANTS
+═══════════════════════════════════════════════════════════
+
+Email :       admin@kaydiague.sn
+Mot de passe : password
+
+
+═══════════════════════════════════════════════════════════
+                    EN CAS DE PROBLÈME
+═══════════════════════════════════════════════════════════
+
+❌ Le fichier CREER_ADMIN.bat n'existe pas ?
+   → Vérifiez que vous êtes dans le bon dossier projet
+
+❌ Erreur "MySQL n'est pas trouvé" ?
+   → MySQL n'est pas installé ou pas dans le PATH
+   → Utilisez la méthode manuelle avec phpMyAdmin
+
+❌ Erreur "Base de données n'existe pas" ?
+   → Créez d'abord la base : kaydiagueteam
+
+❌ Impossible de se connecter avec password ?
+   → Vérifiez que le script s'est bien exécuté
+   → Vérifiez que l'email est exactement : admin@kaydiague.sn
+   → Vérifiez qu'il n'y a pas d'espaces dans l'email
+
+═══════════════════════════════════════════════════════════
+
+
+
+

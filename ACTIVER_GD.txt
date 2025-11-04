@@ -1,0 +1,33 @@
+==========================================
+  ACTIVATION DE L'EXTENSION PHP GD
+==========================================
+
+Votre fichier php.ini se trouve à :
+C:\php\php.ini
+
+ÉTAPES :
+
+1. Ouvrez C:\php\php.ini avec Notepad++ ou VS Code
+
+2. Recherchez (Ctrl+F) : "extension=gd"
+
+3. Trouvez une de ces lignes (avec un point-virgule) :
+   ;extension=gd
+   OU
+   ;extension=gd2
+
+4. Enlevez le point-virgule pour avoir :
+   extension=gd
+   OU
+   extension=gd2
+
+5. Sauvegardez le fichier (Ctrl+S)
+
+6. Redémarrez votre terminal/command prompt
+
+7. Vérifiez avec : php -m | findstr /i "gd"
+
+8. Relancez : composer install
+
+==========================================
+
