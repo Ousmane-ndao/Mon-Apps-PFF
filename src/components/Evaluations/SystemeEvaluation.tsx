@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Star, MessageSquare, ThumbsUp, Filter, Search, Calendar, User, Loader2 } from 'lucide-react';
+import { Star, MessageSquare, ThumbsUp, Filter, Search, Calendar, User, Loader2, X } from 'lucide-react';
 import { utiliserAuthentification } from '../../contexts/ContexteAuthentification';
 import { evaluationsAPI, sessionsAPI, referencesAPI } from '../../lib/api';
 
@@ -64,35 +64,58 @@ const SystemeEvaluation: React.FC = () => {
       const evaluationsRecues = responseEvaluations.evaluations?.data || responseEvaluations.evaluations || [];
 
       // Adapter les données de l'API au format du composant
-      const evaluationsAdaptees: Evaluation[] = evaluationsRecues.map((evaluationData: any) => {
-        const session = evaluationData.session || {};
-        const tuteur = session.tuteur || {};
-        const tuteurUser = tuteur.user || {};
-        const eleveUser = evaluationData.evaluateur || {};
-        
-        // Convertir note_globale de /10 à /5
-        const noteGlobale = parseFloat(evaluationData.note_globale) / 2;
-        
-        return {
-          id: evaluationData.id.toString(),
-          eleve_nom: eleveUser.prenom && eleveUser.nom 
-            ? `${eleveUser.prenom} ${eleveUser.nom}` 
-            : 'Élève',
-          tuteur_nom: tuteurUser.prenom && tuteurUser.nom
-            ? `${tuteurUser.prenom} ${tuteurUser.nom}`
-            : 'Tuteur',
-          matiere: session.cours?.matiere?.nom || 'Matière',
-          note_globale: noteGlobale,
-          note_pedagogie: parseInt(evaluationData.critere_pedagogie) || 0,
-          note_ponctualite: parseInt(evaluationData.critere_ponctualite) || 0,
-          note_clarte: parseInt(evaluationData.critere_clarte) || 0,
-          note_patience: parseInt(evaluationData.critere_patience) || 0,
-          commentaire: evaluationData.commentaire || '',
-          date_evaluation: evaluationData.created_at || new Date().toISOString(),
-          recommande: evaluationData.est_visible !== false,
-          session_type: session.cours?.nombre_eleves && session.cours.nombre_eleves > 1 ? 'groupe' : 'individuel'
-        };
-      });
+      const evaluationsAdaptees: Evaluation[] = evaluationsRecues
+        .filter((evaluationData: any) => evaluationData && evaluationData.id) // Filtrer les évaluations valides
+        .map((evaluationData: any) => {
+          const session = evaluationData.session || {};
+          const tuteur = session.tuteur || {};
+          const tuteurUser = tuteur.user || {};
+          const eleveUser = evaluationData.evaluateur || {};
+          
+          // Convertir note_globale de /10 à /5, ou calculer à partir des critères si nécessaire
+          let noteGlobale = parseFloat(evaluationData.note_globale);
+          if (isNaN(noteGlobale) || noteGlobale === 0) {
+            // Si note_globale n'est pas définie, calculer à partir des critères
+            const criteres = [
+              parseInt(evaluationData.critere_pedagogie) || 0,
+              parseInt(evaluationData.critere_ponctualite) || 0,
+              parseInt(evaluationData.critere_clarte) || 0,
+              parseInt(evaluationData.critere_patience) || 0
+            ];
+            const moyenne = criteres.reduce((sum, val) => sum + val, 0) / criteres.length;
+            noteGlobale = moyenne; // Déjà sur 5
+          } else {
+            noteGlobale = noteGlobale / 2; // Convertir de /10 à /5
+          }
+          
+          // Arrondir à 1 décimale
+          noteGlobale = Math.round(noteGlobale * 10) / 10;
+          
+          const notePedagogie = parseInt(evaluationData.critere_pedagogie) || 0;
+          const notePonctualite = parseInt(evaluationData.critere_ponctualite) || 0;
+          const noteClarte = parseInt(evaluationData.critere_clarte) || 0;
+          const notePatience = parseInt(evaluationData.critere_patience) || 0;
+          
+          return {
+            id: evaluationData.id.toString(),
+            eleve_nom: eleveUser.prenom && eleveUser.nom 
+              ? `${eleveUser.prenom} ${eleveUser.nom}`.trim()
+              : eleveUser.prenom || eleveUser.nom || eleveUser.email || 'Élève',
+            tuteur_nom: tuteurUser.prenom && tuteurUser.nom
+              ? `${tuteurUser.prenom} ${tuteurUser.nom}`.trim()
+              : tuteurUser.prenom || tuteurUser.nom || tuteurUser.email || 'Tuteur',
+            matiere: session.cours?.matiere?.nom || session.matiere?.nom || 'Matière',
+            note_globale: noteGlobale,
+            note_pedagogie: Math.max(0, Math.min(5, notePedagogie)), // S'assurer que c'est entre 0 et 5
+            note_ponctualite: Math.max(0, Math.min(5, notePonctualite)),
+            note_clarte: Math.max(0, Math.min(5, noteClarte)),
+            note_patience: Math.max(0, Math.min(5, notePatience)),
+            commentaire: evaluationData.commentaire || '',
+            date_evaluation: evaluationData.created_at || evaluationData.date_evaluation || new Date().toISOString(),
+            recommande: evaluationData.est_visible !== false && evaluationData.est_visible !== 0,
+            session_type: (session.cours?.nombre_eleves && session.cours.nombre_eleves > 1) ? 'groupe' : 'individuel'
+          };
+        });
 
       // Filtrer par matière si sélectionnée
       let evaluationsFiltrees = evaluationsAdaptees;
@@ -133,23 +156,49 @@ const SystemeEvaluation: React.FC = () => {
   };
 
   const evaluationsFiltrees = evaluations.filter(evaluation => {
-    const correspondRecherche = evaluation.tuteur_nom.toLowerCase().includes(rechercheTexte.toLowerCase()) ||
-                               evaluation.matiere.toLowerCase().includes(rechercheTexte.toLowerCase()) ||
-                               evaluation.commentaire.toLowerCase().includes(rechercheTexte.toLowerCase());
+    if (!evaluation || !evaluation.id) return false;
+    
+    const recherche = rechercheTexte.toLowerCase().trim();
+    if (!recherche) return true;
+    
+    const correspondRecherche = 
+      (evaluation.tuteur_nom?.toLowerCase().includes(recherche) || false) ||
+      (evaluation.matiere?.toLowerCase().includes(recherche) || false) ||
+      (evaluation.commentaire?.toLowerCase().includes(recherche) || false) ||
+      (evaluation.eleve_nom?.toLowerCase().includes(recherche) || false);
     
     return correspondRecherche;
   });
+  
+  // Calculer la moyenne globale à partir des données réelles
   const moyenneGlobale = evaluations.length > 0 
-    ? (evaluations.reduce((sum, evaluation) => sum + evaluation.note_globale, 0) / evaluations.length).toFixed(1)
+    ? (evaluations.reduce((sum, evaluation) => {
+        const note = parseFloat(evaluation.note_globale.toString()) || 0;
+        return sum + note;
+      }, 0) / evaluations.length).toFixed(1)
     : '0';
 
   const renderStars = (note: number) => {
-    return Array.from({ length: 5 }, (_, i) => (
-      <Star
-        key={i}
-        className={`w-4 h-4 ${i < Math.floor(note) ? 'text-yellow-400 fill-current' : 'text-gray-300'}`}
-      />
-    ));
+    // S'assurer que la note est un nombre valide entre 0 et 5
+    const noteValide = Math.max(0, Math.min(5, parseFloat(note.toString()) || 0));
+    const noteEntiere = Math.floor(noteValide);
+    const hasHalfStar = noteValide - noteEntiere >= 0.5;
+    
+    return Array.from({ length: 5 }, (_, i) => {
+      let starClass = 'text-gray-300';
+      if (i < noteEntiere) {
+        starClass = 'text-yellow-400 fill-current';
+      } else if (i === noteEntiere && hasHalfStar) {
+        starClass = 'text-yellow-400 fill-current opacity-50';
+      }
+      
+      return (
+        <Star
+          key={i}
+          className={`w-4 h-4 ${starClass}`}
+        />
+      );
+    });
   };
 
   const handleSoumettreEvaluation = async (e: React.FormEvent) => {
@@ -214,52 +263,73 @@ const SystemeEvaluation: React.FC = () => {
       )}
 
       {/* En-tête */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Système d'Évaluation</h1>
-        <p className="text-gray-600">Consultez et gérez les évaluations des tuteurs</p>
+      <div className="mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
+        <div className="flex-1 min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-2">Système d'Évaluation</h1>
+          <p className="text-sm sm:text-base text-gray-600">
+            {utilisateurConnecte?.role === 'eleve' 
+              ? 'Consultez et évaluez vos tuteurs'
+              : utilisateurConnecte?.role === 'tuteur'
+              ? 'Consultez les évaluations de vos sessions'
+              : 'Consultez toutes les évaluations'}
+          </p>
+        </div>
+        {utilisateurConnecte?.role === 'eleve' && (
+          <button
+            onClick={() => setAfficherFormulaire(true)}
+            className="w-full sm:w-auto flex items-center justify-center space-x-2 px-4 sm:px-6 py-2 sm:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-sm hover:shadow-md text-sm sm:text-base"
+          >
+            <Star className="w-4 h-4 sm:w-5 sm:h-5" />
+            <span>Nouvelle Évaluation</span>
+          </button>
+        )}
       </div>
 
-      {/* Statistiques rapides */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-        <div className="bg-white p-6 rounded-lg shadow-sm border">
-          <div className="flex items-center">
-            <Star className="w-8 h-8 text-yellow-500 mr-3" />
-            <div>
-              <p className="text-sm font-medium text-gray-600">Note Moyenne</p>
-              <p className="text-2xl font-bold text-gray-900">{moyenneGlobale}/5</p>
-            </div>
+      {/* Statistiques rapides - Calculées à partir des données réelles */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8">
+        <div className="bg-white p-6 sm:p-7 rounded-lg shadow-sm border min-h-[140px] flex flex-col">
+          <div className="flex items-start mb-4">
+            <Star className="w-6 h-6 sm:w-7 sm:h-7 text-yellow-500 mr-3 flex-shrink-0 mt-0.5" />
+            <p className="text-sm font-medium text-gray-600 leading-tight flex-1">
+              Note Moyenne
+            </p>
           </div>
+          <p className="text-3xl sm:text-4xl font-bold text-gray-900 mt-auto">
+            {evaluations.length > 0 ? moyenneGlobale : '0.0'}/5
+          </p>
         </div>
-        <div className="bg-white p-6 rounded-lg shadow-sm border">
-          <div className="flex items-center">
-            <MessageSquare className="w-8 h-8 text-blue-500 mr-3" />
-            <div>
-              <p className="text-sm font-medium text-gray-600">Total Évaluations</p>
-              <p className="text-2xl font-bold text-gray-900">{evaluations.length}</p>
-            </div>
+        <div className="bg-white p-6 sm:p-7 rounded-lg shadow-sm border min-h-[140px] flex flex-col">
+          <div className="flex items-start mb-4">
+            <MessageSquare className="w-6 h-6 sm:w-7 sm:h-7 text-blue-500 mr-3 flex-shrink-0 mt-0.5" />
+            <p className="text-sm font-medium text-gray-600 leading-tight flex-1">
+              Total<br className="block" />Évaluations
+            </p>
           </div>
+          <p className="text-3xl sm:text-4xl font-bold text-gray-900 mt-auto">{evaluations.length}</p>
         </div>
-        <div className="bg-white p-6 rounded-lg shadow-sm border">
-          <div className="flex items-center">
-            <ThumbsUp className="w-8 h-8 text-green-500 mr-3" />
-            <div>
-              <p className="text-sm font-medium text-gray-600">Recommandations</p>
-              <p className="text-2xl font-bold text-gray-900">
-                {evaluations.filter(e => e.recommande).length}
-              </p>
-            </div>
+        <div className="bg-white p-6 sm:p-7 rounded-lg shadow-sm border min-h-[140px] flex flex-col">
+          <div className="flex items-start mb-4">
+            <ThumbsUp className="w-6 h-6 sm:w-7 sm:h-7 text-green-500 mr-3 flex-shrink-0 mt-0.5" />
+            <p className="text-sm font-medium text-gray-600 leading-tight flex-1">
+              Recommand-<br className="block" />ations
+            </p>
           </div>
+          <p className="text-3xl sm:text-4xl font-bold text-gray-900 mt-auto">
+            {evaluations.filter(e => e && e.recommande).length}
+          </p>
         </div>
-        <div className="bg-white p-6 rounded-lg shadow-sm border">
-          <div className="flex items-center">
-            <User className="w-8 h-8 text-purple-500 mr-3" />
-            <div>
-              <p className="text-sm font-medium text-gray-600">Tuteurs Évalués</p>
-              <p className="text-2xl font-bold text-gray-900">
-                {new Set(evaluations.map(e => e.tuteur_nom)).size}
-              </p>
-            </div>
+        <div className="bg-white p-6 sm:p-7 rounded-lg shadow-sm border min-h-[140px] flex flex-col">
+          <div className="flex items-start mb-4">
+            <User className="w-6 h-6 sm:w-7 sm:h-7 text-purple-500 mr-3 flex-shrink-0 mt-0.5" />
+            <p className="text-sm font-medium text-gray-600 leading-tight flex-1">
+              Tuteurs<br className="block" />Évalués
+            </p>
           </div>
+          <p className="text-3xl sm:text-4xl font-bold text-gray-900 mt-auto">
+            {evaluations.length > 0 
+              ? new Set(evaluations.filter(e => e && e.tuteur_nom).map(e => e.tuteur_nom)).size
+              : 0}
+          </p>
         </div>
       </div>
 
@@ -298,29 +368,43 @@ const SystemeEvaluation: React.FC = () => {
             <option value="4">4+ étoiles</option>
             <option value="3">3+ étoiles</option>
           </select>
-          {utilisateurConnecte?.role === 'eleve' && (
-            <button
-              onClick={() => setAfficherFormulaire(true)}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-            >
-              Nouvelle Évaluation
-            </button>
-          )}
         </div>
       </div>
+
+      {/* Message d'information pour les élèves sans sessions terminées */}
+      {utilisateurConnecte?.role === 'eleve' && sessionsTerminees.length === 0 && !chargement && (
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+          <div className="flex items-start">
+            <Calendar className="w-5 h-5 text-blue-600 mt-0.5 mr-3 flex-shrink-0" />
+            <div>
+              <h3 className="text-sm font-medium text-blue-900 mb-1">
+                Comment créer une évaluation ?
+              </h3>
+              <p className="text-sm text-blue-700 mb-2">
+                Pour créer une évaluation, vous devez d'abord terminer une session avec un tuteur.
+              </p>
+              <ul className="text-sm text-blue-600 list-disc list-inside space-y-1">
+                <li>Participez à une session avec un tuteur</li>
+                <li>Une fois la session terminée, elle apparaîtra dans la liste des sessions à évaluer</li>
+                <li>Cliquez sur "Nouvelle Évaluation" en haut à droite pour commencer</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Liste des évaluations */}
       <div className="space-y-6">
         {evaluationsFiltrees.map((evaluation) => (
-          <div key={evaluation.id} className="bg-white p-6 rounded-lg shadow-sm border">
-            <div className="flex justify-between items-start mb-4">
-              <div className="flex-1">
-                <div className="flex items-center gap-4 mb-2">
-                  <h3 className="text-lg font-semibold text-gray-900">{evaluation.tuteur_nom}</h3>
-                  <span className="px-2 py-1 bg-blue-100 text-blue-800 text-sm rounded-full">
+          <div key={evaluation.id} className="bg-white p-6 sm:p-8 rounded-lg shadow-sm border">
+            <div className="flex justify-between items-start mb-5">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-3 mb-3 flex-wrap">
+                  <h3 className="text-lg sm:text-xl font-semibold text-gray-900 break-words">{evaluation.tuteur_nom}</h3>
+                  <span className="px-3 py-1.5 bg-blue-100 text-blue-800 text-sm font-medium rounded-full whitespace-nowrap flex-shrink-0">
                     {evaluation.matiere}
                   </span>
-                  <span className={`px-2 py-1 text-sm rounded-full ${
+                  <span className={`px-3 py-1.5 text-sm font-medium rounded-full whitespace-nowrap flex-shrink-0 ${
                     evaluation.session_type === 'individuel' 
                       ? 'bg-green-100 text-green-800' 
                       : 'bg-purple-100 text-purple-800'
@@ -328,11 +412,13 @@ const SystemeEvaluation: React.FC = () => {
                     {evaluation.session_type === 'individuel' ? 'Cours individuel' : 'Cours en groupe'}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex">{renderStars(evaluation.note_globale)}</div>
-                  <span className="text-sm font-medium text-gray-700">
-                    {evaluation.note_globale}/5
-                  </span>
+                <div className="flex items-center gap-2 mb-2 flex-wrap">
+                  <div className="flex items-center gap-1">
+                    <div className="flex">{renderStars(evaluation.note_globale)}</div>
+                    <span className="text-sm font-medium text-gray-700">
+                      {parseFloat(evaluation.note_globale.toString()).toFixed(1)}/5
+                    </span>
+                  </div>
                   {evaluation.recommande && (
                     <span className="flex items-center text-green-600 text-sm">
                       <ThumbsUp className="w-4 h-4 mr-1" />
@@ -351,33 +437,35 @@ const SystemeEvaluation: React.FC = () => {
             </div>
 
             {/* Notes détaillées */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4 p-4 bg-gray-50 rounded-lg">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 mb-5 p-5 sm:p-6 bg-gray-50 rounded-lg">
               <div className="text-center">
-                <p className="text-sm text-gray-600">Pédagogie</p>
-                <div className="flex justify-center">{renderStars(evaluation.note_pedagogie)}</div>
-                <p className="text-sm font-medium">{evaluation.note_pedagogie}/5</p>
+                <p className="text-sm sm:text-base font-medium text-gray-700 mb-3">Pédagogie</p>
+                <div className="flex justify-center mb-2">{renderStars(evaluation.note_pedagogie)}</div>
+                <p className="text-base sm:text-lg font-semibold text-gray-900">{evaluation.note_pedagogie}/5</p>
               </div>
               <div className="text-center">
-                <p className="text-sm text-gray-600">Ponctualité</p>
-                <div className="flex justify-center">{renderStars(evaluation.note_ponctualite)}</div>
-                <p className="text-sm font-medium">{evaluation.note_ponctualite}/5</p>
+                <p className="text-sm sm:text-base font-medium text-gray-700 mb-3">Ponctualité</p>
+                <div className="flex justify-center mb-2">{renderStars(evaluation.note_ponctualite)}</div>
+                <p className="text-base sm:text-lg font-semibold text-gray-900">{evaluation.note_ponctualite}/5</p>
               </div>
               <div className="text-center">
-                <p className="text-sm text-gray-600">Clarté</p>
-                <div className="flex justify-center">{renderStars(evaluation.note_clarte)}</div>
-                <p className="text-sm font-medium">{evaluation.note_clarte}/5</p>
+                <p className="text-sm sm:text-base font-medium text-gray-700 mb-3">Clarté</p>
+                <div className="flex justify-center mb-2">{renderStars(evaluation.note_clarte)}</div>
+                <p className="text-base sm:text-lg font-semibold text-gray-900">{evaluation.note_clarte}/5</p>
               </div>
               <div className="text-center">
-                <p className="text-sm text-gray-600">Patience</p>
-                <div className="flex justify-center">{renderStars(evaluation.note_patience)}</div>
-                <p className="text-sm font-medium">{evaluation.note_patience}/5</p>
+                <p className="text-sm sm:text-base font-medium text-gray-700 mb-3">Patience</p>
+                <div className="flex justify-center mb-2">{renderStars(evaluation.note_patience)}</div>
+                <p className="text-base sm:text-lg font-semibold text-gray-900">{evaluation.note_patience}/5</p>
               </div>
             </div>
 
             {/* Commentaire */}
-            <div className="bg-gray-50 p-4 rounded-lg">
-              <p className="text-gray-700 italic">"{evaluation.commentaire}"</p>
-            </div>
+            {evaluation.commentaire && evaluation.commentaire.trim() && (
+              <div className="bg-gray-50 p-5 sm:p-6 rounded-lg">
+                <p className="text-base sm:text-lg text-gray-700 italic break-words leading-relaxed">"{evaluation.commentaire}"</p>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -392,9 +480,28 @@ const SystemeEvaluation: React.FC = () => {
 
       {/* Modal de nouvelle évaluation */}
       {afficherFormulaire && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <h2 className="text-2xl font-bold text-gray-900 mb-6">Nouvelle Évaluation</h2>
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50" onClick={() => setAfficherFormulaire(false)}>
+          <div className="bg-white rounded-lg p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-2xl font-bold text-gray-900">Nouvelle Évaluation</h2>
+              <button
+                onClick={() => {
+                  setAfficherFormulaire(false);
+                  setNouvelleEvaluation({
+                    session_id: '',
+                    critere_pedagogie: 5,
+                    critere_ponctualite: 5,
+                    critere_clarte: 5,
+                    critere_patience: 5,
+                    commentaire: '',
+                    est_visible: true
+                  });
+                }}
+                className="text-gray-400 hover:text-gray-600 transition-colors"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
             <form onSubmit={handleSoumettreEvaluation} className="space-y-6">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">

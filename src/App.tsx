@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FournisseurAuthentification, utiliserAuthentification } from './contexts/ContexteAuthentification';
 import EnTeteNavigation from './components/Layout/EnTeteNavigation';
 import BarreLateraleNavigation from './components/Layout/BarreLateraleNavigation';
@@ -20,6 +20,7 @@ import SystemeEvaluation from './components/Evaluations/SystemeEvaluation';
 import IntegrationPaiementsLocaux from './components/Paiements/IntegrationPaiementsLocaux';
 import RechercheTuteurs from './components/Tuteurs/RechercheTuteurs';
 import MesEleves from './components/Tuteurs/MesEleves';
+import ValidationTuteurs from './components/Admin/ValidationTuteurs';
 
 const ContenuApplication: React.FC = () => {
   const { utilisateurConnecte, connexionEnCours } = utiliserAuthentification();
@@ -34,6 +35,21 @@ const ContenuApplication: React.FC = () => {
   const gererChangementOnglet = (nouvelOnglet: string) => {
     setOngletActif(nouvelOnglet);
   };
+
+  // Écouter les événements de navigation personnalisés
+  useEffect(() => {
+    const handleNavigationEvent = (event: Event) => {
+      const customEvent = event as CustomEvent;
+      if (customEvent.detail && customEvent.detail.onglet) {
+        gererChangementOnglet(customEvent.detail.onglet);
+      }
+    };
+
+    window.addEventListener('navigation', handleNavigationEvent);
+    return () => {
+      window.removeEventListener('navigation', handleNavigationEvent);
+    };
+  }, []);
 
   if (connexionEnCours) {
     return (
@@ -63,49 +79,112 @@ const ContenuApplication: React.FC = () => {
   }
 
   const RenduContenuPrincipal = () => {
+    // Vérifier les accès selon le rôle
+    const role = utilisateurConnecte?.role;
+    
     switch (ongletActif) {
       case 'tableau-bord':
-        return utilisateurConnecte.role === 'admin' ? (
+        return role === 'admin' ? (
           <TableauBordAdmin onNavigation={gererChangementOnglet} />
-        ) : utilisateurConnecte.role === 'tuteur' ? (
+        ) : role === 'tuteur' ? (
           <TableauBordTuteur onNavigation={gererChangementOnglet} />
         ) : (
           <TableauBordEleve onNavigation={gererChangementOnglet} />
         );
       case 'planning':
+        // Accessible à tous
         return <ModulePlanification onNavigation={gererChangementOnglet} />;
       case 'mes-cours':
-        return <GestionCours />;
+        // Accessible à tous (mais les données sont filtrées par rôle dans le backend)
+        return <GestionCours onNavigation={gererChangementOnglet} />;
+      case 'validation-tuteurs':
+        // Seulement pour les admins
+        if (role === 'admin') {
+          return <ValidationTuteurs />;
+        } else {
+          gererChangementOnglet('tableau-bord');
+          return role === 'tuteur' ? (
+            <TableauBordTuteur onNavigation={gererChangementOnglet} />
+          ) : (
+            <TableauBordEleve onNavigation={gererChangementOnglet} />
+          );
+        }
       case 'eleves':
+        // Pour les tuteurs: Mes Élèves, pour les admins: Utilisateurs, pour les élèves: redirection
+        if (role === 'tuteur') {
+          return <MesEleves />;
+        } else if (role === 'admin') {
+          return <MesEleves />; // Admin voit aussi la liste des utilisateurs
+        } else {
+          // Rediriger vers la recherche de tuteurs pour les élèves
+          gererChangementOnglet('recherche-tuteurs');
+          return <RechercheTuteurs onNavigation={gererChangementOnglet} />;
+        }
       case 'recherche-tuteurs':
-        return utilisateurConnecte.role === 'tuteur' ? (
-          <MesEleves />
-        ) : (
-          <RechercheTuteurs onNavigation={gererChangementOnglet} />
-        );
+        // Seulement pour les élèves
+        if (role === 'eleve') {
+          return <RechercheTuteurs onNavigation={gererChangementOnglet} />;
+        } else {
+          // Rediriger vers le tableau de bord
+          gererChangementOnglet('tableau-bord');
+          return role === 'admin' ? (
+            <TableauBordAdmin onNavigation={gererChangementOnglet} />
+          ) : (
+            <TableauBordTuteur onNavigation={gererChangementOnglet} />
+          );
+        }
       case 'messages':
+        // Accessible à tous
         return <SystemeMessagerie />;
       case 'revenus':
       case 'abonnement':
-        return <GestionFinanciere />;
+        // Seulement pour les tuteurs et admins
+        if (role === 'tuteur' || role === 'admin') {
+          return <GestionFinanciere />;
+        } else {
+          // Rediriger vers le tableau de bord pour les élèves
+          gererChangementOnglet('tableau-bord');
+          return <TableauBordEleve onNavigation={gererChangementOnglet} />;
+        }
       case 'statistiques':
-        return <TableauBordAnalytique />;
+        // Seulement pour les tuteurs et admins
+        if (role === 'tuteur' || role === 'admin') {
+          return <TableauBordAnalytique />;
+        } else {
+          gererChangementOnglet('tableau-bord');
+          return <TableauBordEleve onNavigation={gererChangementOnglet} />;
+        }
       case 'parametres':
+        // Accessible à tous
         return <ConfigurationCompte />;
       case 'toutes-sessions':
+        // Accessible à tous (mais les données sont filtrées par rôle dans le backend)
         return <VoirToutesSessions />;
       case 'niveaux-scolaires':
-        return <GestionNiveaux />;
+        // Seulement pour les admins
+        if (role === 'admin') {
+          return <GestionNiveaux />;
+        } else {
+          gererChangementOnglet('tableau-bord');
+          return role === 'tuteur' ? (
+            <TableauBordTuteur onNavigation={gererChangementOnglet} />
+          ) : (
+            <TableauBordEleve onNavigation={gererChangementOnglet} />
+          );
+        }
       case 'reservations':
+        // Accessible à tous (mais les données sont filtrées par rôle dans le backend)
         return <SystemeReservation />;
       case 'evaluations':
+        // Accessible à tous (mais les données sont filtrées par rôle dans le backend)
         return <SystemeEvaluation />;
       case 'paiements-locaux':
+        // Accessible à tous
         return <IntegrationPaiementsLocaux />;
       default:
-        return utilisateurConnecte.role === 'admin' ? (
+        return role === 'admin' ? (
           <TableauBordAdmin onNavigation={gererChangementOnglet} />
-        ) : utilisateurConnecte.role === 'tuteur' ? (
+        ) : role === 'tuteur' ? (
           <TableauBordTuteur onNavigation={gererChangementOnglet} />
         ) : (
           <TableauBordEleve onNavigation={gererChangementOnglet} />
@@ -120,16 +199,16 @@ const ContenuApplication: React.FC = () => {
         menuMobileOuvert={menuMobileOuvert}
       />
       
-      <div className="flex">
+      <div className="flex min-h-[calc(100vh-4rem)]">
         <BarreLateraleNavigation
           ongletActif={ongletActif}
           onChangementOnglet={gererChangementOnglet}
           ouvert={menuMobileOuvert}
           onToggle={basculerMenuMobile}
         />
-        
-        <main className="flex-1 md:ml-64 p-4">
-          <div className="max-w-7xl mx-auto">
+
+        <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-x-hidden">
+          <div className="w-full">
             <RenduContenuPrincipal />
           </div>
         </main>

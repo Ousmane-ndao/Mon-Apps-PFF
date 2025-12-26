@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
-import { CreditCard, Smartphone, Wallet, CheckCircle, AlertCircle, Clock } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { CreditCard, Smartphone, Wallet, CheckCircle, AlertCircle, Clock, Loader2 } from 'lucide-react';
+import { paiementsAPI } from '../../lib/api';
+import { format } from 'date-fns';
+import { fr } from 'date-fns/locale';
 
 interface MethodePaiement {
   id: string;
@@ -18,6 +21,7 @@ interface Transaction {
   statut: 'en_cours' | 'reussie' | 'echec' | 'en_attente';
   dateTransaction: Date;
   reference: string;
+  numero_telephone?: string;
 }
 
 const IntegrationPaiementsLocaux: React.FC = () => {
@@ -26,6 +30,10 @@ const IntegrationPaiementsLocaux: React.FC = () => {
   const [numeroTelephone, setNumeroTelephone] = useState<string>('');
   const [etapeTransaction, setEtapeTransaction] = useState<'selection' | 'confirmation' | 'traitement' | 'resultat'>('selection');
   const [transactionActuelle, setTransactionActuelle] = useState<Transaction | null>(null);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [succes, setSucces] = useState<string | null>(null);
 
   const methodesPaiement: MethodePaiement[] = [
     {
@@ -61,32 +69,40 @@ const IntegrationPaiementsLocaux: React.FC = () => {
     }
   ];
 
-  const [transactions] = useState<Transaction[]>([
-    {
-      id: '1',
-      montant: 25000,
-      methode: 'Orange Money',
-      statut: 'reussie',
-      dateTransaction: new Date(2024, 0, 15),
-      reference: 'OM240115001'
-    },
-    {
-      id: '2',
-      montant: 15000,
-      methode: 'Wave',
-      statut: 'reussie',
-      dateTransaction: new Date(2024, 0, 12),
-      reference: 'WV240112001'
-    },
-    {
-      id: '3',
-      montant: 7500,
-      methode: 'Orange Money',
-      statut: 'en_cours',
-      dateTransaction: new Date(2024, 0, 16),
-      reference: 'OM240116001'
+  // Charger l'historique des transactions au montage
+  useEffect(() => {
+    chargerTransactions();
+  }, []);
+
+  const chargerTransactions = async () => {
+    try {
+      setChargement(true);
+      setErreur(null);
+      const response = await paiementsAPI.list({});
+      const paiementsRecus = response.paiements?.data || response.paiements || [];
+      
+      const transactionsAdaptees: Transaction[] = paiementsRecus.map((p: any) => ({
+        id: p.id.toString(),
+        montant: parseFloat(p.montant) || 0,
+        methode: p.methode_paiement === 'orange_money' ? 'Orange Money' : 
+                 p.methode_paiement === 'wave' ? 'Wave' : 
+                 p.methode_paiement === 'stripe' ? 'Carte Bancaire' : p.methode_paiement,
+        statut: p.statut === 'reussie' ? 'reussie' : 
+                p.statut === 'echec' ? 'echec' : 
+                p.statut === 'en_cours' ? 'en_cours' : 'en_attente',
+        dateTransaction: new Date(p.created_at),
+        reference: p.reference_externe || p.transaction_id || `PAY${p.id}`,
+        numero_telephone: p.numero_telephone
+      }));
+      
+      setTransactions(transactionsAdaptees);
+    } catch (error: any) {
+      console.error('Erreur lors du chargement des transactions:', error);
+      setErreur('Erreur lors du chargement de l\'historique des paiements');
+    } finally {
+      setChargement(false);
     }
-  ]);
+  };
 
   const obtenirCouleurStatut = (statut: string) => {
     switch (statut) {
@@ -120,26 +136,93 @@ const IntegrationPaiementsLocaux: React.FC = () => {
     setEtapeTransaction('confirmation');
   };
 
-  const confirmerPaiement = () => {
-    setEtapeTransaction('traitement');
-    
-    // Simulation du traitement
-    const nouvelleTransaction: Transaction = {
-      id: Date.now().toString(),
-      montant: montant,
-      methode: methodesPaiement.find(m => m.id === methodeSelectionnee)?.nom || '',
-      statut: 'en_cours',
-      dateTransaction: new Date(),
-      reference: `${methodeSelectionnee.toUpperCase()}${Date.now()}`
-    };
+  const confirmerPaiement = async () => {
+    try {
+      setEtapeTransaction('traitement');
+      setErreur(null);
+      setSucces(null);
 
-    setTransactionActuelle(nouvelleTransaction);
+      // Mapper le type de méthode pour l'API
+      const methodePaiementAPI = methodeSelectionnee === 'orange_money' ? 'orange_money' :
+                                 methodeSelectionnee === 'wave' ? 'wave' :
+                                 methodeSelectionnee === 'carte' ? 'stripe' : methodeSelectionnee;
 
-    // Simulation du résultat après 3 secondes
-    setTimeout(() => {
-      setTransactionActuelle(prev => prev ? { ...prev, statut: 'reussie' } : null);
-      setEtapeTransaction('resultat');
-    }, 3000);
+      // Créer le paiement via l'API
+      const response = await paiementsAPI.create({
+        type_paiement: 'session', // ou 'abonnement', 'autre'
+        reference_id: null, // ID de session ou autre référence
+        montant: montant,
+        methode_paiement: methodePaiementAPI,
+        numero_telephone: (methodeSelectionnee === 'orange_money' || methodeSelectionnee === 'wave') ? numeroTelephone : null
+      });
+
+      if (response.success && response.paiement) {
+        const paiement = response.paiement;
+        const nouvelleTransaction: Transaction = {
+          id: paiement.id.toString(),
+          montant: parseFloat(paiement.montant) || montant,
+          methode: methodesPaiement.find(m => m.id === methodeSelectionnee)?.nom || '',
+          statut: paiement.statut === 'reussie' ? 'reussie' : 
+                  paiement.statut === 'echec' ? 'echec' : 
+                  paiement.statut === 'en_cours' ? 'en_cours' : 'en_attente',
+          dateTransaction: new Date(paiement.created_at || new Date()),
+          reference: paiement.reference_externe || paiement.transaction_id || `PAY${paiement.id}`,
+          numero_telephone: paiement.numero_telephone || numeroTelephone
+        };
+
+        setTransactionActuelle(nouvelleTransaction);
+        
+        // Vérifier le statut périodiquement si en cours
+        if (paiement.statut === 'en_cours') {
+          verifierStatutPaiement(paiement.id);
+        } else {
+          setEtapeTransaction('resultat');
+          setSucces('Paiement initié avec succès');
+          // Recharger l'historique
+          chargerTransactions();
+        }
+      } else {
+        throw new Error(response.message || 'Erreur lors de la création du paiement');
+      }
+    } catch (error: any) {
+      console.error('Erreur lors du paiement:', error);
+      setErreur(error?.response?.data?.message || error?.message || 'Erreur lors du traitement du paiement');
+      setEtapeTransaction('selection');
+    }
+  };
+
+  const verifierStatutPaiement = async (paiementId: number | string) => {
+    try {
+      const response = await paiementsAPI.get(paiementId);
+      if (response.success && response.paiement) {
+        const paiement = response.paiement;
+        
+        if (transactionActuelle) {
+          setTransactionActuelle({
+            ...transactionActuelle,
+            statut: paiement.statut === 'reussie' ? 'reussie' : 
+                    paiement.statut === 'echec' ? 'echec' : 
+                    paiement.statut === 'en_cours' ? 'en_cours' : 'en_attente'
+          });
+        }
+
+        if (paiement.statut === 'reussie' || paiement.statut === 'echec') {
+          setEtapeTransaction('resultat');
+          setSucces(paiement.statut === 'reussie' ? 'Paiement réussi !' : 'Paiement échoué');
+          chargerTransactions();
+        } else {
+          // Continuer à vérifier si toujours en cours
+          setTimeout(() => verifierStatutPaiement(paiementId), 3000);
+        }
+      }
+    } catch (error: any) {
+      console.error('Erreur lors de la vérification du statut:', error);
+      // En cas d'erreur, passer à l'étape résultat après 10 secondes
+      setTimeout(() => {
+        setEtapeTransaction('resultat');
+        setErreur('Impossible de vérifier le statut du paiement. Veuillez consulter votre historique.');
+      }, 10000);
+    }
   };
 
   const reinitialiserTransaction = () => {
@@ -148,6 +231,9 @@ const IntegrationPaiementsLocaux: React.FC = () => {
     setMontant(0);
     setMethodeSelectionnee('');
     setNumeroTelephone('');
+    setErreur(null);
+    setSucces(null);
+    chargerTransactions(); // Recharger l'historique
   };
 
   return (
@@ -166,6 +252,31 @@ const IntegrationPaiementsLocaux: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Messages d'erreur et de succès */}
+      {erreur && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <AlertCircle className="text-red-600" size={20} />
+            <span className="text-red-800">{erreur}</span>
+          </div>
+          <button onClick={() => setErreur(null)} className="text-red-600 hover:text-red-800">
+            ×
+          </button>
+        </div>
+      )}
+
+      {succes && (
+        <div className="bg-green-50 border border-green-200 rounded-lg p-4 flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <CheckCircle className="text-green-600" size={20} />
+            <span className="text-green-800">{succes}</span>
+          </div>
+          <button onClick={() => setSucces(null)} className="text-green-600 hover:text-green-800">
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Interface de paiement */}
@@ -386,12 +497,32 @@ const IntegrationPaiementsLocaux: React.FC = () => {
 
         {/* Historique des transactions */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <h3 className="text-lg font-semibold text-gray-900 mb-4">
-            Historique des Transactions
-          </h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-semibold text-gray-900">
+              Historique des Transactions
+            </h3>
+            <button
+              onClick={chargerTransactions}
+              className="text-sm text-blue-600 hover:text-blue-700 font-medium"
+              disabled={chargement}
+            >
+              {chargement ? <Loader2 className="animate-spin" size={16} /> : 'Actualiser'}
+            </button>
+          </div>
 
-          <div className="space-y-3">
-            {transactions.map((transaction) => (
+          {chargement && transactions.length === 0 ? (
+            <div className="text-center py-8">
+              <Loader2 className="animate-spin mx-auto text-gray-400 mb-2" size={32} />
+              <p className="text-gray-500">Chargement des transactions...</p>
+            </div>
+          ) : transactions.length === 0 ? (
+            <div className="text-center py-8">
+              <Wallet className="mx-auto text-gray-300 mb-2" size={32} />
+              <p className="text-gray-500">Aucune transaction</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {transactions.map((transaction) => (
               <div key={transaction.id} className="flex items-center justify-between p-4 border border-gray-200 rounded-lg">
                 <div className="flex items-center space-x-3">
                   {obtenirIconeStatut(transaction.statut)}
@@ -410,12 +541,13 @@ const IntegrationPaiementsLocaux: React.FC = () => {
                     {transaction.statut}
                   </span>
                   <p className="text-xs text-gray-500 mt-1">
-                    {transaction.dateTransaction.toLocaleDateString()}
+                    {format(transaction.dateTransaction, 'dd/MM/yyyy HH:mm', { locale: fr })}
                   </p>
                 </div>
               </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

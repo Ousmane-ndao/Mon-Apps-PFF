@@ -183,7 +183,7 @@ const TableauBordEleve: React.FC<TableauBordEleveProps> = ({ onNavigation }) => 
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Message d'erreur */}
       {erreur && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
@@ -192,11 +192,11 @@ const TableauBordEleve: React.FC<TableauBordEleveProps> = ({ onNavigation }) => 
       )}
 
       {/* Message de bienvenue */}
-      <div className="bg-gradient-to-r from-green-50 to-emerald-100 rounded-xl p-4 border border-green-200">
-        <h1 className="text-xl font-bold text-gray-900 mb-1">
+      <div className="bg-gradient-to-r from-green-50 to-emerald-100 rounded-xl p-3 sm:p-4 border border-green-200">
+        <h1 className="text-lg sm:text-xl font-bold text-gray-900 mb-1">
           Salut {utilisateurConnecte?.prenom} ! 🎓
         </h1>
-        <p className="text-sm text-gray-600">
+        <p className="text-xs sm:text-sm text-gray-600">
           {statistiques.prochaineSession 
             ? `Continuez votre parcours d'apprentissage. Vous avez une session de ${statistiques.prochaineSession.cours?.matiere?.nom || 'tutorat'} programmée ${isToday(parseISO(statistiques.prochaineSession.date_heure_debut)) ? 'aujourd\'hui' : 'bientôt'} !`
             : 'Continuez votre parcours d\'apprentissage. Réservez votre première session !'}
@@ -204,7 +204,7 @@ const TableauBordEleve: React.FC<TableauBordEleveProps> = ({ onNavigation }) => 
       </div>
 
       {/* Statistiques principales */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-6">
         <CarteStatistique
           titre="Sessions Totales"
           valeur={statistiques.sessionsTotal}
@@ -233,7 +233,7 @@ const TableauBordEleve: React.FC<TableauBordEleveProps> = ({ onNavigation }) => 
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* Prochaine session */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
           <div className="flex items-center justify-between mb-4">
@@ -375,7 +375,11 @@ const TableauBordEleve: React.FC<TableauBordEleveProps> = ({ onNavigation }) => 
                 </div>
                 
                 <button 
-                  onClick={() => naviguerVers('reservations', { tuteurId: tuteur.id })}
+                  onClick={() => {
+                    // Stocker l'ID du tuteur dans sessionStorage pour le passer à la page de réservation
+                    sessionStorage.setItem('tuteurIdReservation', tuteur.id);
+                    naviguerVers('reservations');
+                  }}
                   className="w-full px-3 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 active:scale-98 transition-all duration-200 shadow-sm hover:shadow-md"
                 >
                   Réserver une Session
@@ -391,10 +395,10 @@ const TableauBordEleve: React.FC<TableauBordEleveProps> = ({ onNavigation }) => 
       </div>
 
       {/* Actions rapides */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-        <h3 className="text-lg font-semibold text-gray-900 mb-4">Actions Rapides</h3>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6">
+        <h3 className="text-base sm:text-lg font-semibold text-gray-900 mb-3 sm:mb-4">Actions Rapides</h3>
         
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           <button 
             onClick={() => naviguerVers('recherche-tuteurs')}
             className="flex items-center space-x-3 p-4 border border-gray-300 rounded-lg hover:bg-blue-50 hover:border-blue-300 active:scale-98 transition-all duration-200 shadow-sm hover:shadow-md group"

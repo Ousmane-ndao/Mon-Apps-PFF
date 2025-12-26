@@ -86,14 +86,14 @@ class RessourceController extends Controller
             $ressource = Ressource::create([
                 'session_id' => $request->session_id,
                 'cours_id' => $request->cours_id,
-                'titre' => $request->titre ?? ($request->hasFile('fichier') ? $request->file('fichier')->getClientOriginalName() : 'Ressource'),
+                'titre' => $request->nom_fichier ?? ($request->hasFile('fichier') ? $request->file('fichier')->getClientOriginalName() : 'Ressource'),
                 'description' => $request->description,
-                'type' => $request->type ?? 'document',
-                'fichier_url' => $fichierUrl ?? $request->fichier_url,
-                'fichier_nom' => $request->hasFile('fichier') ? $request->file('fichier')->getClientOriginalName() : $request->fichier_nom,
+                'type' => $request->type_fichier ?? 'document',
+                'fichier_url' => $fichierUrl ?? $request->url_fichier,
+                'fichier_nom' => $request->hasFile('fichier') ? $request->file('fichier')->getClientOriginalName() : ($request->nom_fichier ?? 'fichier'),
                 'fichier_taille' => $tailleFichier ?? $request->fichier_taille,
                 'mime_type' => $mimeType ?? $request->mime_type,
-                'est_public' => $request->est_public ?? true,
+                'est_public' => filter_var($request->visible_eleve ?? true, FILTER_VALIDATE_BOOLEAN),
             ]);
 
             return response()->json([

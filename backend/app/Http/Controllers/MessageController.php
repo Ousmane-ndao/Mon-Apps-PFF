@@ -138,9 +138,17 @@ class MessageController extends Controller
             'lu' => false,
         ]);
 
+        // Charger les relations pour la notification
+        $message->load(['expediteur', 'destinataire']);
+
+        // Envoyer notification au destinataire
+        if ($message->destinataire) {
+            $message->destinataire->notify(new \App\Notifications\NouveauMessageNotification($message));
+        }
+
         return response()->json([
             'success' => true,
-            'message' => $message->load(['expediteur', 'destinataire'])
+            'message' => $message
         ], 201);
     }
 }

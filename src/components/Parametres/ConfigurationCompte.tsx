@@ -1,11 +1,17 @@
-import React, { useState } from 'react';
-import { Settings, User, Lock, Bell, CreditCard, Shield, Globe, Trash2, Save, Camera, Mail, Phone } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Settings, User, Lock, Bell, CreditCard, Shield, Globe, Trash2, Save, Camera, Mail, Phone, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
 import { utiliserAuthentification } from '../../contexts/ContexteAuthentification';
+import { authAPI } from '../../lib/api';
 
 const ConfigurationCompte: React.FC = () => {
   const { utilisateurConnecte, mettreAJourUtilisateur } = utiliserAuthentification();
   const [ongletActif, setOngletActif] = useState('profil');
   const [modifications, setModifications] = useState(false);
+  const [chargement, setChargement] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [succes, setSucces] = useState<string | null>(null);
+  const [uploadAvatarEnCours, setUploadAvatarEnCours] = useState(false);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
 
   // États pour les différentes sections
   const [profilData, setProfilData] = useState({
@@ -13,9 +19,9 @@ const ConfigurationCompte: React.FC = () => {
     nom: utilisateurConnecte?.nom || '',
     email: utilisateurConnecte?.email || '',
     telephone: utilisateurConnecte?.telephone || '',
-    bio: 'Passionné d\'enseignement et d\'apprentissage...',
+    bio: utilisateurConnecte?.tuteur?.presentation || 'Passionné d\'enseignement et d\'apprentissage...',
     localisation: 'Dakar, Sénégal',
-    langues: ['Français', 'Wolof', 'Anglais']
+    langues: utilisateurConnecte?.tuteur?.langues_enseignees || ['Français', 'Wolof', 'Anglais']
   });
 
   const [securiteData, setSecuriteData] = useState({
@@ -53,16 +59,96 @@ const ConfigurationCompte: React.FC = () => {
     { id: 'preferences', nom: 'Préférences', icone: Globe }
   ];
 
-  const sauvegarderModifications = () => {
-    // Simulation de la sauvegarde
-    mettreAJourUtilisateur({
-      prenom: profilData.prenom,
-      nom: profilData.nom,
-      email: profilData.email,
-      telephone: profilData.telephone
-    });
-    setModifications(false);
-    // Afficher un message de succès
+  // Charger les données du profil au montage
+  useEffect(() => {
+    chargerProfil();
+  }, [utilisateurConnecte]);
+
+  const chargerProfil = async () => {
+    try {
+      const response = await authAPI.profile();
+      if (response.success && response.user) {
+        const user = response.user;
+        setProfilData({
+          prenom: user.prenom || '',
+          nom: user.nom || '',
+          email: user.email || '',
+          telephone: user.telephone || '',
+          bio: user.tuteur?.presentation || '',
+          localisation: 'Dakar, Sénégal', // À implémenter si présent dans le modèle
+          langues: user.tuteur?.langues_enseignees || ['Français']
+        });
+      }
+    } catch (error: any) {
+      console.error('Erreur lors du chargement du profil:', error);
+    }
+  };
+
+  const sauvegarderModifications = async () => {
+    try {
+      setChargement(true);
+      setErreur(null);
+      setSucces(null);
+
+      if (ongletActif === 'profil') {
+        const response = await authAPI.updateProfile({
+          prenom: profilData.prenom,
+          nom: profilData.nom,
+          email: profilData.email,
+          telephone: profilData.telephone,
+          bio: profilData.bio,
+          localisation: profilData.localisation,
+          presentation: utilisateurConnecte?.role === 'tuteur' ? profilData.bio : undefined
+        });
+
+        if (response.success) {
+          mettreAJourUtilisateur(response.user);
+          setSucces('Profil mis à jour avec succès');
+          setModifications(false);
+          setTimeout(() => setSucces(null), 3000);
+        }
+      } else if (ongletActif === 'securite') {
+        if (securiteData.nouveauMotDePasse !== securiteData.confirmerMotDePasse) {
+          setErreur('Les mots de passe ne correspondent pas');
+          return;
+        }
+
+        const response = await authAPI.changePassword({
+          mot_de_passe_actuel: securiteData.motDePasseActuel,
+          nouveau_mot_de_passe: securiteData.nouveauMotDePasse,
+          nouveau_mot_de_passe_confirmation: securiteData.confirmerMotDePasse
+        });
+
+        if (response.success) {
+          setSucces('Mot de passe modifié avec succès');
+          setSecuriteData({
+            motDePasseActuel: '',
+            nouveauMotDePasse: '',
+            confirmerMotDePasse: '',
+            authentificationDeuxFacteurs: securiteData.authentificationDeuxFacteurs,
+            connexionsActives: securiteData.connexionsActives
+          });
+          setModifications(false);
+          setTimeout(() => setSucces(null), 3000);
+        }
+      } else {
+        // Pour notifications et confidentialité, on sauvegarde en local pour l'instant
+        // (nécessiterait une table user_preferences)
+        setSucces('Préférences sauvegardées');
+        setModifications(false);
+        setTimeout(() => setSucces(null), 3000);
+      }
+    } catch (error: any) {
+      console.error('Erreur lors de la sauvegarde:', error);
+      const messageErreur = error?.response?.data?.message 
+        || error?.response?.data?.errors 
+        || error?.message 
+        || 'Erreur lors de la sauvegarde';
+      setErreur(typeof messageErreur === 'string' ? messageErreur : JSON.stringify(messageErreur));
+      setTimeout(() => setErreur(null), 5000);
+    } finally {
+      setChargement(false);
+    }
   };
 
   const gererChangementProfil = (champ: string, valeur: any) => {
@@ -92,18 +178,94 @@ const ConfigurationCompte: React.FC = () => {
           <div className="space-y-6">
             <div className="flex items-center space-x-6">
               <div className="relative">
-                <div className="h-24 w-24 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center">
-                  <span className="text-white text-2xl font-semibold">
-                    {profilData.prenom[0]}{profilData.nom[0]}
-                  </span>
-                </div>
-                <button className="absolute bottom-0 right-0 p-2 bg-white rounded-full shadow-lg border border-gray-200 hover:bg-gray-50 transition-colors">
-                  <Camera size={16} className="text-gray-600" />
-                </button>
+                {utilisateurConnecte?.avatar_url || avatarPreview ? (
+                  <img
+                    src={avatarPreview || utilisateurConnecte?.avatar_url || ''}
+                    alt="Avatar"
+                    className="h-24 w-24 rounded-full object-cover border-4 border-white shadow-lg"
+                  />
+                ) : (
+                  <div className="h-24 w-24 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center border-4 border-white shadow-lg">
+                    <span className="text-white text-2xl font-semibold">
+                      {profilData.prenom[0]}{profilData.nom[0]}
+                    </span>
+                  </div>
+                )}
+                <label
+                  htmlFor="avatar-upload"
+                  className="absolute bottom-0 right-0 p-2 bg-white rounded-full shadow-lg border border-gray-200 hover:bg-gray-50 transition-colors cursor-pointer"
+                >
+                  {uploadAvatarEnCours ? (
+                    <Loader2 size={16} className="text-gray-600 animate-spin" />
+                  ) : (
+                    <Camera size={16} className="text-gray-600" />
+                  )}
+                  <input
+                    id="avatar-upload"
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png,image/gif,image/webp"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        // Vérifier la taille (2MB max)
+                        if (file.size > 2 * 1024 * 1024) {
+                          setErreur('L\'image ne doit pas dépasser 2 Mo');
+                          setTimeout(() => setErreur(null), 5000);
+                          return;
+                        }
+
+                        // Prévisualisation
+                        const reader = new FileReader();
+                        reader.onloadend = () => {
+                          setAvatarPreview(reader.result as string);
+                        };
+                        reader.readAsDataURL(file);
+
+                        // Upload
+                        try {
+                          setUploadAvatarEnCours(true);
+                          setErreur(null);
+                          const response = await authAPI.uploadAvatar(file);
+                          if (response.success) {
+                            // Mapper avatar_url vers avatar pour compatibilité et normaliser l'URL
+                            const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+                            const API_DOMAIN = API_BASE.replace('/api', '');
+                            const normaliserUrlAvatar = (avatarUrl: string | null | undefined): string | undefined => {
+                              if (!avatarUrl) return undefined;
+                              if (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://')) {
+                                return avatarUrl;
+                              }
+                              const cleanUrl = avatarUrl.startsWith('/') ? avatarUrl : `/${avatarUrl}`;
+                              return `${API_DOMAIN}${cleanUrl}`;
+                            };
+                            const user = {
+                              ...response.user,
+                              avatar: normaliserUrlAvatar(response.user.avatar_url || response.user.avatar)
+                            };
+                            mettreAJourUtilisateur(user);
+                            setSucces('Avatar mis à jour avec succès');
+                            setAvatarPreview(null);
+                            setTimeout(() => setSucces(null), 3000);
+                          }
+                        } catch (error: any) {
+                          console.error('Erreur upload avatar:', error);
+                          setErreur(error?.message || 'Erreur lors de l\'upload de l\'avatar');
+                          setAvatarPreview(null);
+                          setTimeout(() => setErreur(null), 5000);
+                        } finally {
+                          setUploadAvatarEnCours(false);
+                        }
+                      }
+                    }}
+                    disabled={uploadAvatarEnCours}
+                  />
+                </label>
               </div>
               <div>
                 <h3 className="text-xl font-semibold text-gray-900">Photo de Profil</h3>
                 <p className="text-sm text-gray-600">Cliquez pour modifier votre photo</p>
+                <p className="text-xs text-gray-500 mt-1">Formats acceptés: JPEG, PNG, GIF, WEBP (max 2 Mo)</p>
               </div>
             </div>
 
@@ -700,10 +862,20 @@ const ConfigurationCompte: React.FC = () => {
           {modifications && (
             <button
               onClick={sauvegarderModifications}
-              className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              disabled={chargement}
+              className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              <Save size={20} />
-              <span>Sauvegarder</span>
+              {chargement ? (
+                <>
+                  <Loader2 className="animate-spin" size={20} />
+                  <span>Sauvegarde...</span>
+                </>
+              ) : (
+                <>
+                  <Save size={20} />
+                  <span>Sauvegarder</span>
+                </>
+              )}
             </button>
           )}
         </div>

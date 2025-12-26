@@ -13,7 +13,7 @@ interface Transaction {
   description: string;
   date: Date;
   statut: 'valide' | 'en_attente' | 'echec';
-  methode: 'stripe' | 'paypal' | 'mobile_money' | 'virement';
+  methode: 'stripe' | 'paypal' | 'mobile_money' | 'virement' | 'autre';
 }
 
 interface Abonnement {
@@ -37,7 +37,7 @@ const GestionFinanciere: React.FC = () => {
     revenusMois: 0,
     revenusTotal: 0,
     sessionsPayees: 0,
-    tauxCommission: 15,
+    tauxCommission: 20, // Corrigé: 20% au lieu de 15%
     soldeDisponible: 0,
     prochainVirement: new Date()
   });
@@ -84,17 +84,25 @@ const GestionFinanciere: React.FC = () => {
                  dateSession.getFullYear() === maintenant.getFullYear();
         });
 
-        const revenusMois = sessionsMois.reduce((sum: number, s: any) => sum + (s.prix || 0), 0);
-        const revenusTotal = sessionsTerminees.reduce((sum: number, s: any) => sum + (s.prix || 0), 0);
-        const commissionMois = revenusMois * 0.15;
-        const commissionTotal = revenusTotal * 0.15;
+        const revenusMois = sessionsMois.reduce((sum: number, s: any) => {
+          const prix = parseFloat(s.prix) || 0;
+          return sum + prix;
+        }, 0);
+        const revenusTotal = sessionsTerminees.reduce((sum: number, s: any) => {
+          const prix = parseFloat(s.prix) || 0;
+          return sum + prix;
+        }, 0);
+        const commissionMois = revenusMois * 0.20; // Corrigé: 20% au lieu de 15%
+        const commissionTotal = revenusTotal * 0.20; // Corrigé: 20% au lieu de 15%
 
+        const soldeDisponible = revenusMois - commissionMois;
+        
         setStatistiquesTuteur({
-          revenusMois: revenusMois,
-          revenusTotal: revenusTotal,
-          sessionsPayees: sessionsMois.length,
-          tauxCommission: 15,
-          soldeDisponible: revenusMois - commissionMois,
+          revenusMois: isNaN(revenusMois) ? 0 : Math.round(revenusMois * 100) / 100,
+          revenusTotal: isNaN(revenusTotal) ? 0 : Math.round(revenusTotal * 100) / 100,
+          sessionsPayees: sessionsMois.length || 0,
+          tauxCommission: 20, // Corrigé: 20% au lieu de 15%
+          soldeDisponible: isNaN(soldeDisponible) ? 0 : Math.round(soldeDisponible * 100) / 100,
           prochainVirement: new Date(new Date().getFullYear(), new Date().getMonth(), 25)
         });
 
@@ -130,11 +138,15 @@ const GestionFinanciere: React.FC = () => {
         // Ajouter les commissions comme transactions
         const transactionsAvecCommission: Transaction[] = [];
         sessionsMois.forEach((s: any) => {
+          const prix = parseFloat(s.prix) || 0;
+          const nomEleve = s.eleve?.user ? `${s.eleve.user.prenom || ''} ${s.eleve.user.nom || ''}`.trim() : 'Élève';
+          const matiere = s.cours?.matiere?.nom || 'Session';
+          
           transactionsAvecCommission.push({
             id: `session-${s.id}`,
             type: 'revenus',
-            montant: s.prix || 0,
-            description: `Session ${s.cours?.matiere?.nom || 'Session'} - ${s.eleve?.user?.prenom || ''} ${s.eleve?.user?.nom || ''}`,
+            montant: prix,
+            description: `Session ${matiere} - ${nomEleve}`,
             date: new Date(s.date_heure_debut),
             statut: 'valide',
             methode: 'stripe'
@@ -142,8 +154,8 @@ const GestionFinanciere: React.FC = () => {
           transactionsAvecCommission.push({
             id: `commission-${s.id}`,
             type: 'commission',
-            montant: -(s.prix || 0) * 0.15,
-            description: 'Commission plateforme (15%)',
+            montant: Math.round(-prix * 0.20 * 100) / 100,
+            description: 'Commission plateforme (20%)',
             date: new Date(s.date_heure_debut),
             statut: 'valide',
             methode: 'stripe'
@@ -154,9 +166,12 @@ const GestionFinanciere: React.FC = () => {
 
       } else {
         // Calculer les statistiques pour élève
-        const paiementsEleve = paiementsRecus.filter((p: any) => 
-          p.user_id === utilisateurConnecte?.id
-        );
+        // Les paiements sont déjà filtrés par l'API pour l'utilisateur connecté
+        const paiementsEleve = paiementsRecus.filter((p: any) => {
+          // Vérifier que le paiement appartient à l'utilisateur connecté
+          // L'API devrait déjà filtrer, mais on double-vérifie
+          return p.user_id === utilisateurConnecte?.id || p.user?.id === utilisateurConnecte?.id;
+        });
 
         const paiementsMois = paiementsEleve.filter((p: any) => {
           const datePaiement = new Date(p.created_at);
@@ -167,16 +182,27 @@ const GestionFinanciere: React.FC = () => {
 
         const depensesMois = paiementsMois
           .filter((p: any) => p.statut === 'reussie')
-          .reduce((sum: number, p: any) => sum + (p.montant || 0), 0);
+          .reduce((sum: number, p: any) => {
+            const montant = parseFloat(p.montant) || 0;
+            return sum + (isNaN(montant) ? 0 : montant);
+          }, 0);
         
         const depensesTotal = paiementsEleve
           .filter((p: any) => p.statut === 'reussie')
-          .reduce((sum: number, p: any) => sum + (p.montant || 0), 0);
+          .reduce((sum: number, p: any) => {
+            const montant = parseFloat(p.montant) || 0;
+            return sum + (isNaN(montant) ? 0 : montant);
+          }, 0);
+
+        // Compter les sessions achetées (paiements de type 'session' réussis)
+        const sessionsAchetees = paiementsEleve.filter((p: any) => 
+          p.type_paiement === 'session' && p.statut === 'reussie'
+        ).length;
 
         setStatistiquesEleve({
-          depensesMois: depensesMois,
-          depensesTotal: depensesTotal,
-          sessionsAchetees: paiementsEleve.filter((p: any) => p.type_paiement === 'session').length,
+          depensesMois: isNaN(depensesMois) ? 0 : Math.max(0, depensesMois),
+          depensesTotal: isNaN(depensesTotal) ? 0 : Math.max(0, depensesTotal),
+          sessionsAchetees: sessionsAchetees || 0,
           abonnementActuel: 'premium',
           prochainRenouvellement: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 15)
         });
@@ -191,27 +217,106 @@ const GestionFinanciere: React.FC = () => {
                    datePaiement.getFullYear() === mois.getFullYear() &&
                    p.statut === 'reussie';
           });
-          const depenses = paiementsMoisData.reduce((sum: number, p: any) => sum + (p.montant || 0), 0);
+          const depenses = paiementsMoisData.reduce((sum: number, p: any) => {
+            const montant = parseFloat(p.montant) || 0;
+            return sum + (isNaN(montant) ? 0 : montant);
+          }, 0);
           revenusParMois.push({
             mois: format(mois, 'MMM', { locale: fr }),
             revenus: 0,
-            depenses: depenses
+            depenses: isNaN(depenses) ? 0 : Math.max(0, depenses)
           });
         }
         setDonneesGraphiques(prev => ({ ...prev, revenusParMois }));
 
-        // Transformer les paiements en transactions
-        const transactionsAdaptees: Transaction[] = paiementsEleve.map((p: any) => ({
-          id: p.id.toString(),
-          type: p.type_paiement === 'abonnement' ? 'paiement' : 'paiement',
-          montant: -(p.montant || 0),
-          description: p.description || `Paiement ${p.type_paiement}`,
-          date: new Date(p.created_at),
-          statut: p.statut === 'reussie' ? 'valide' : p.statut === 'en_cours' ? 'en_attente' : 'echec',
-          methode: p.methode_paiement || 'autre'
-        }));
+        // Transformer les paiements en transactions avec des descriptions améliorées
+        const transactionsAdaptees: Transaction[] = paiementsEleve.map((p: any) => {
+          // Créer une description plus détaillée
+          let description = p.description;
+          if (!description || description.trim() === '') {
+            if (p.type_paiement === 'session') {
+              // Utiliser les informations de la réservation si disponibles (chargées depuis le backend)
+              if (p.reservation) {
+                const reservation = p.reservation;
+                const coursTitre = reservation.cours?.titre || reservation.coursNom || 'Session';
+                const matiere = reservation.cours?.matiere?.nom || reservation.matiereNom || 'Matière';
+                const tuteurNom = reservation.tuteur?.user 
+                  ? `${reservation.tuteur.user.prenom || ''} ${reservation.tuteur.user.nom || ''}`.trim()
+                  : reservation.tuteurNom || 'Tuteur';
+                description = `Paiement session - ${coursTitre} (${matiere}) - ${tuteurNom}`;
+              } else {
+                description = `Paiement session${p.reference_id ? ` #${p.reference_id}` : ''}`;
+              }
+            } else if (p.type_paiement === 'abonnement') {
+              description = `Abonnement ${p.reference_id || 'premium'}`;
+            } else {
+              description = `Paiement ${p.type_paiement || 'divers'}`;
+            }
+          }
+
+          // Mapper les méthodes de paiement
+          let methode = p.methode_paiement || 'autre';
+          if (methode === 'orange_money') {
+            methode = 'mobile_money';
+          } else if (methode === 'wave') {
+            methode = 'mobile_money';
+          } else if (methode === 'stripe' || methode === 'carte_bancaire') {
+            methode = 'stripe';
+          }
+
+          // S'assurer que le montant est un nombre valide
+          const montant = parseFloat(p.montant) || 0;
+          const montantFinal = isNaN(montant) ? 0 : montant;
+
+          return {
+            id: p.id.toString(),
+            type: p.type_paiement === 'abonnement' ? 'paiement' : 'paiement',
+            montant: -montantFinal, // Négatif car c'est une dépense pour l'élève
+            description: description,
+            date: new Date(p.created_at || p.date_transaction || new Date()),
+            statut: p.statut === 'reussie' ? 'valide' : p.statut === 'en_cours' || p.statut === 'en_attente' ? 'en_attente' : 'echec',
+            methode: methode as any
+          };
+        });
         transactionsAdaptees.sort((a, b) => b.date.getTime() - a.date.getTime());
         setTransactions(transactionsAdaptees);
+
+        // Calculer la répartition des dépenses pour le graphique en camembert
+        // Grouper par type de paiement ou par matière si disponible
+        const repartitionDepenses: any[] = [];
+        if (paiementsEleve.length > 0) {
+          const paiementsReussis = paiementsEleve.filter((p: any) => p.statut === 'reussie');
+          
+          // Grouper par type de paiement
+          const parType: Record<string, number> = {};
+          paiementsReussis.forEach((p: any) => {
+            const type = p.type_paiement || 'autre';
+            const montant = parseFloat(p.montant) || 0;
+            if (!isNaN(montant) && montant > 0) {
+              parType[type] = (parType[type] || 0) + montant;
+            }
+          });
+
+          const totalDepenses = Object.values(parType).reduce((sum: number, val: any) => sum + (parseFloat(val) || 0), 0);
+          
+          if (totalDepenses > 0) {
+            const couleurs = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6'];
+            let couleurIndex = 0;
+            
+            Object.entries(parType).forEach(([type, montant]) => {
+              const pourcentage = Math.round((montant / totalDepenses) * 100);
+              repartitionDepenses.push({
+                nom: type === 'session' ? 'Sessions' : type === 'abonnement' ? 'Abonnements' : 'Autres',
+                valeur: pourcentage,
+                montant: montant,
+                couleur: couleurs[couleurIndex % couleurs.length]
+              });
+              couleurIndex++;
+            });
+          }
+        }
+        
+        setDonneesGraphiques(prev => ({ ...prev, repartitionDepenses }));
       }
 
     } catch (error: any) {
@@ -258,9 +363,14 @@ const GestionFinanciere: React.FC = () => {
 
   const obtenirIconeMethode = (methode: string) => {
     switch (methode) {
-      case 'stripe': return <CreditCard size={16} className="text-blue-600" />;
+      case 'stripe':
+      case 'carte_bancaire': return <CreditCard size={16} className="text-blue-600" />;
       case 'paypal': return <Wallet size={16} className="text-blue-800" />;
-      case 'mobile_money': return <DollarSign size={16} className="text-green-600" />;
+      case 'mobile_money':
+      case 'orange_money':
+      case 'wave': return <DollarSign size={16} className="text-green-600" />;
+      case 'virement': return <Wallet size={16} className="text-indigo-600" />;
+      case 'autre': return <DollarSign size={16} className="text-gray-600" />;
       default: return <DollarSign size={16} className="text-gray-600" />;
     }
   };
@@ -269,37 +379,53 @@ const GestionFinanciere: React.FC = () => {
     filtreType === 'tous' || t.type === filtreType
   );
 
-  const CarteStatistique = ({ titre, valeur, icone: Icone, couleur, changement, unite = '' }: any) => (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium text-gray-600">{titre}</p>
-          <p className={`text-2xl font-bold ${couleur}`}>
-            {typeof valeur === 'number' ? valeur.toLocaleString() : valeur}{unite}
-          </p>
-          {changement && (
-            <p className={`text-xs mt-1 flex items-center ${changement > 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {changement > 0 ? <TrendingUp size={12} className="mr-1" /> : <TrendingDown size={12} className="mr-1" />}
-              {Math.abs(changement)}% ce mois
+  const formaterMontant = (valeur: any): string => {
+    if (valeur === null || valeur === undefined || isNaN(valeur)) {
+      return '0';
+    }
+    if (typeof valeur === 'string') {
+      const num = parseFloat(valeur);
+      if (isNaN(num)) return valeur;
+      return num.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    }
+    return valeur.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  };
+
+  const CarteStatistique = ({ titre, valeur, icone: Icone, couleur, changement, unite = '' }: any) => {
+    const valeurFormatee = typeof valeur === 'number' ? formaterMontant(valeur) : (valeur || '0');
+    
+    return (
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow">
+        <div className="flex items-center justify-between">
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-gray-600 truncate">{titre}</p>
+            <p className={`text-2xl font-bold ${couleur} break-words`}>
+              {valeurFormatee}{unite}
             </p>
-          )}
-        </div>
-        <div className={`p-3 rounded-full ${
-          couleur === 'text-blue-600' ? 'bg-blue-50' : 
-          couleur === 'text-green-600' ? 'bg-green-50' : 
-          couleur === 'text-orange-600' ? 'bg-orange-50' : 'bg-purple-50'
-        }`}>
-          <Icone size={24} className={couleur} />
+            {changement !== undefined && changement !== null && !isNaN(changement) && (
+              <p className={`text-xs mt-1 flex items-center ${changement > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                {changement > 0 ? <TrendingUp size={12} className="mr-1" /> : <TrendingDown size={12} className="mr-1" />}
+                {Math.abs(changement).toFixed(1)}% ce mois
+              </p>
+            )}
+          </div>
+          <div className={`p-3 rounded-full flex-shrink-0 ml-4 ${
+            couleur === 'text-blue-600' ? 'bg-blue-50' : 
+            couleur === 'text-green-600' ? 'bg-green-50' : 
+            couleur === 'text-orange-600' ? 'bg-orange-50' : 'bg-purple-50'
+          }`}>
+            <Icone size={24} className={couleur} />
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-6">
       {/* En-tête */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between space-y-4 md:space-y-0">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
           <div>
             <h2 className="text-2xl font-bold text-gray-900 flex items-center">
               <DollarSign className="mr-3 text-green-600" size={28} />
@@ -313,11 +439,11 @@ const GestionFinanciere: React.FC = () => {
             </p>
           </div>
           
-          <div className="flex items-center space-x-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-3">
             <select
               value={periodeSelectionnee}
               onChange={(e) => setPeriodeSelectionnee(e.target.value)}
-              className="border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="border border-gray-300 rounded-lg px-3 py-2 text-sm sm:text-base focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             >
               <option value="semaine">Cette semaine</option>
               <option value="mois">Ce mois</option>
@@ -325,35 +451,37 @@ const GestionFinanciere: React.FC = () => {
               <option value="annee">Cette année</option>
             </select>
             
-            <button 
-              onClick={() => {
-                if (utilisateurConnecte?.role === 'tuteur') {
-                  paiementsAPI.exportRevenus('csv').then(() => {
-                    alert('Export réussi');
-                  }).catch((error) => {
-                    console.error('Erreur export:', error);
-                    alert('Erreur lors de l\'export');
-                  });
-                }
-              }}
-              className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-            >
-              <Download size={20} />
-              <span>Exporter</span>
-            </button>
+            {(utilisateurConnecte?.role === 'tuteur' || utilisateurConnecte?.role === 'admin') && (
+              <button 
+                onClick={() => {
+                  if (utilisateurConnecte?.role === 'tuteur' || utilisateurConnecte?.role === 'admin') {
+                    paiementsAPI.exportRevenus('csv').then(() => {
+                      alert('Export réussi');
+                    }).catch((error) => {
+                      console.error('Erreur export:', error);
+                      alert('Erreur lors de l\'export');
+                    });
+                  }
+                }}
+                className="flex items-center justify-center space-x-2 px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm sm:text-base"
+              >
+                <Download size={18} className="sm:w-5 sm:h-5" />
+                <span>Exporter</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       {/* Statistiques principales */}
       {utilisateurConnecte?.role === 'tuteur' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
           <CarteStatistique
             titre="Revenus ce Mois"
             valeur={statistiquesTuteur.revenusMois}
             icone={DollarSign}
             couleur="text-green-600"
-            changement={18.5}
+            changement={undefined}
             unite=" CFA"
           />
           <CarteStatistique
@@ -368,7 +496,7 @@ const GestionFinanciere: React.FC = () => {
             valeur={statistiquesTuteur.sessionsPayees}
             icone={Calendar}
             couleur="text-orange-600"
-            changement={12.3}
+            changement={undefined}
           />
           <CarteStatistique
             titre="Solde Disponible"
@@ -379,13 +507,13 @@ const GestionFinanciere: React.FC = () => {
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
           <CarteStatistique
             titre="Dépenses ce Mois"
             valeur={statistiquesEleve.depensesMois}
             icone={DollarSign}
             couleur="text-red-600"
-            changement={-5.2}
+            changement={undefined}
             unite=" CFA"
           />
           <CarteStatistique
@@ -400,7 +528,7 @@ const GestionFinanciere: React.FC = () => {
             valeur={statistiquesEleve.sessionsAchetees}
             icone={Calendar}
             couleur="text-orange-600"
-            changement={8.7}
+            changement={undefined}
           />
           <CarteStatistique
             titre="Abonnement"
@@ -411,27 +539,42 @@ const GestionFinanciere: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* Graphique des revenus/dépenses */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">
             {utilisateurConnecte?.role === 'tuteur' ? 'Évolution des Revenus' : 'Évolution des Dépenses'}
           </h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={donneesGraphiques.revenusParMois}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="mois" />
-              <YAxis />
-              <Tooltip formatter={(value: any) => [`${value.toLocaleString()} CFA`, utilisateurConnecte?.role === 'tuteur' ? 'Revenus' : 'Dépenses']} />
-              <Line 
-                type="monotone" 
-                dataKey={utilisateurConnecte?.role === 'tuteur' ? 'revenus' : 'depenses'}
-                stroke={utilisateurConnecte?.role === 'tuteur' ? '#10B981' : '#EF4444'}
-                strokeWidth={3}
-                dot={{ fill: utilisateurConnecte?.role === 'tuteur' ? '#10B981' : '#EF4444', strokeWidth: 2, r: 6 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          {donneesGraphiques.revenusParMois && donneesGraphiques.revenusParMois.length > 0 ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <LineChart data={donneesGraphiques.revenusParMois.map(d => ({
+                ...d,
+                revenus: isNaN(d.revenus) ? 0 : Math.max(0, d.revenus),
+                depenses: isNaN(d.depenses) ? 0 : Math.max(0, d.depenses)
+              }))}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="mois" />
+                <YAxis />
+                <Tooltip 
+                  formatter={(value: any) => {
+                    const numValue = parseFloat(value) || 0;
+                    return [`${isNaN(numValue) ? 0 : numValue.toLocaleString('fr-FR')} CFA`, utilisateurConnecte?.role === 'tuteur' ? 'Revenus' : 'Dépenses'];
+                  }} 
+                />
+                <Line 
+                  type="monotone" 
+                  dataKey={utilisateurConnecte?.role === 'tuteur' ? 'revenus' : 'depenses'}
+                  stroke={utilisateurConnecte?.role === 'tuteur' ? '#10B981' : '#EF4444'}
+                  strokeWidth={3}
+                  dot={{ fill: utilisateurConnecte?.role === 'tuteur' ? '#10B981' : '#EF4444', strokeWidth: 2, r: 6 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="flex items-center justify-center h-[300px] text-gray-500 text-sm">
+              <p>Aucune donnée disponible pour cette période</p>
+            </div>
+          )}
         </div>
 
         {/* Répartition des dépenses (pour élèves) ou prochains paiements (pour tuteurs) */}
@@ -441,24 +584,30 @@ const GestionFinanciere: React.FC = () => {
               <h3 className="text-lg font-semibold text-gray-900 mb-4">
                 Répartition des Dépenses
               </h3>
-              <ResponsiveContainer width="100%" height={300}>
-                <RechartsPieChart>
-                  <Pie
-                    data={donneesGraphiques.repartitionDepenses}
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={100}
-                    fill="#8884d8"
-                    dataKey="valeur"
-                    label={({ nom, valeur }) => `${nom}: ${valeur}%`}
-                  >
-                    {donneesGraphiques.repartitionDepenses.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.couleur} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </RechartsPieChart>
-              </ResponsiveContainer>
+              {donneesGraphiques.repartitionDepenses && donneesGraphiques.repartitionDepenses.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <RechartsPieChart>
+                    <Pie
+                      data={donneesGraphiques.repartitionDepenses}
+                      cx="50%"
+                      cy="50%"
+                      outerRadius={100}
+                      fill="#8884d8"
+                      dataKey="valeur"
+                      label={({ nom, valeur }) => `${nom}: ${valeur}%`}
+                    >
+                      {donneesGraphiques.repartitionDepenses.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.couleur} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                  </RechartsPieChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex items-center justify-center h-[300px] text-gray-500 text-sm">
+                  <p>Aucune donnée de dépenses disponible</p>
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -475,7 +624,7 @@ const GestionFinanciere: React.FC = () => {
                       </p>
                     </div>
                     <p className="text-lg font-bold text-green-600">
-                      {statistiquesTuteur.soldeDisponible.toLocaleString()} CFA
+                      {formaterMontant(statistiquesTuteur.soldeDisponible)} CFA
                     </p>
                   </div>
                 </div>
@@ -516,7 +665,7 @@ const GestionFinanciere: React.FC = () => {
             Plans d'Abonnement
           </h3>
           
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             {abonnements.map((abonnement) => (
               <div
                 key={abonnement.type}
@@ -561,18 +710,18 @@ const GestionFinanciere: React.FC = () => {
       )}
 
       {/* Historique des transactions */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-        <div className="flex items-center justify-between mb-6">
-          <h3 className="text-lg font-semibold text-gray-900">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 sm:mb-6 gap-3">
+          <h3 className="text-base sm:text-lg font-semibold text-gray-900">
             Historique des Transactions
           </h3>
           
-          <div className="flex items-center space-x-3">
-            <Filter className="text-gray-400" size={20} />
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            <Filter className="text-gray-400 hidden sm:block" size={20} />
             <select
               value={filtreType}
               onChange={(e) => setFiltreType(e.target.value)}
-              className="border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="flex-1 sm:flex-none border border-gray-300 rounded-lg px-3 py-2 text-sm sm:text-base focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             >
               <option value="tous">Toutes les transactions</option>
               <option value="revenus">Revenus</option>
@@ -583,51 +732,81 @@ const GestionFinanciere: React.FC = () => {
           </div>
         </div>
         
-        <div className="overflow-x-auto">
-          <table className="w-full">
+        <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+          <table className="w-full min-w-[600px]">
             <thead>
               <tr className="border-b border-gray-200">
-                <th className="text-left py-3 px-4 font-medium text-gray-600">Date</th>
-                <th className="text-left py-3 px-4 font-medium text-gray-600">Description</th>
-                <th className="text-left py-3 px-4 font-medium text-gray-600">Méthode</th>
-                <th className="text-left py-3 px-4 font-medium text-gray-600">Statut</th>
-                <th className="text-right py-3 px-4 font-medium text-gray-600">Montant</th>
+                <th className="text-left py-2 sm:py-3 px-2 sm:px-4 font-medium text-xs sm:text-sm text-gray-600 whitespace-nowrap">Date</th>
+                <th className="text-left py-2 sm:py-3 px-2 sm:px-4 font-medium text-xs sm:text-sm text-gray-600 min-w-[150px] sm:min-w-[200px]">Description</th>
+                <th className="text-left py-2 sm:py-3 px-2 sm:px-4 font-medium text-xs sm:text-sm text-gray-600 whitespace-nowrap">Méthode</th>
+                <th className="text-left py-2 sm:py-3 px-2 sm:px-4 font-medium text-xs sm:text-sm text-gray-600 whitespace-nowrap">Statut</th>
+                <th className="text-right py-2 sm:py-3 px-2 sm:px-4 font-medium text-xs sm:text-sm text-gray-600 whitespace-nowrap">Montant</th>
               </tr>
             </thead>
             <tbody>
-              {transactionsFiltrees.length === 0 ? (
+              {chargement ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-gray-500">
-                    Aucune transaction
+                  <td colSpan={5} className="py-8 text-center text-gray-500 text-sm">
+                    <div className="flex items-center justify-center space-x-2">
+                      <Loader2 className="animate-spin text-blue-600" size={20} />
+                      <span>Chargement des transactions...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : transactionsFiltrees.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-12 text-center">
+                    <div className="flex flex-col items-center justify-center space-y-3">
+                      <CreditCard className="text-gray-400" size={48} />
+                      <div>
+                        <p className="text-gray-900 font-medium text-sm sm:text-base mb-1">
+                          Aucune transaction
+                        </p>
+                        <p className="text-gray-500 text-xs sm:text-sm">
+                          {utilisateurConnecte?.role === 'eleve' 
+                            ? 'Vous n\'avez pas encore effectué de paiements. Les transactions apparaîtront ici après avoir payé une réservation.'
+                            : 'Aucune transaction trouvée pour cette période.'}
+                        </p>
+                        {utilisateurConnecte?.role === 'eleve' && (
+                          <p className="text-blue-600 text-xs sm:text-sm mt-2">
+                            <a href="#reservations" className="underline hover:text-blue-700">
+                              Réserver une session pour commencer
+                            </a>
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   </td>
                 </tr>
               ) : (
                 transactionsFiltrees.map((transaction) => (
                 <tr key={transaction.id} className="border-b border-gray-100 hover:bg-gray-50">
-                  <td className="py-3 px-4 text-sm text-gray-600">
+                  <td className="py-2 sm:py-3 px-2 sm:px-4 text-xs sm:text-sm text-gray-600 whitespace-nowrap">
                     {format(transaction.date, 'dd/MM/yyyy', { locale: fr })}
                   </td>
-                  <td className="py-3 px-4">
-                    <p className="text-sm font-medium text-gray-900">{transaction.description}</p>
+                  <td className="py-2 sm:py-3 px-2 sm:px-4 min-w-0">
+                    <p className="text-xs sm:text-sm font-medium text-gray-900 truncate max-w-[200px] sm:max-w-xs" title={transaction.description}>
+                      {transaction.description}
+                    </p>
                   </td>
-                  <td className="py-3 px-4">
-                    <div className="flex items-center space-x-2">
-                      {obtenirIconeMethode(transaction.methode)}
-                      <span className="text-sm text-gray-600 capitalize">
+                  <td className="py-2 sm:py-3 px-2 sm:px-4">
+                    <div className="flex items-center space-x-1 sm:space-x-2 min-w-0">
+                      <span className="flex-shrink-0">{obtenirIconeMethode(transaction.methode)}</span>
+                      <span className="text-xs sm:text-sm text-gray-600 capitalize truncate">
                         {transaction.methode.replace('_', ' ')}
                       </span>
                     </div>
                   </td>
-                  <td className="py-3 px-4">
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${obtenirCouleurStatut(transaction.statut)}`}>
+                  <td className="py-2 sm:py-3 px-2 sm:px-4">
+                    <span className={`px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-medium whitespace-nowrap ${obtenirCouleurStatut(transaction.statut)}`}>
                       {transaction.statut}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-right">
-                    <span className={`font-medium ${
+                  <td className="py-2 sm:py-3 px-2 sm:px-4 text-right">
+                    <span className={`font-medium whitespace-nowrap text-xs sm:text-sm ${
                       transaction.montant > 0 ? 'text-green-600' : 'text-red-600'
                     }`}>
-                      {transaction.montant > 0 ? '+' : ''}{transaction.montant.toLocaleString()} CFA
+                      {transaction.montant > 0 ? '+' : ''}{formaterMontant(transaction.montant)} CFA
                     </span>
                   </td>
                 </tr>

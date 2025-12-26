@@ -2,6 +2,21 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { Utilisateur, Tuteur, Eleve } from '../types';
 import { authAPI, api } from '../lib/api';
 
+// Helper pour convertir les URLs relatives en URLs absolues
+const normaliserUrlAvatar = (avatarUrl: string | null | undefined): string | undefined => {
+  if (!avatarUrl) return undefined;
+  // Si c'est déjà une URL complète (http:// ou https://), la retourner telle quelle
+  if (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://')) {
+    return avatarUrl;
+  }
+  // Sinon, ajouter le domaine de l'API
+  const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+  const API_DOMAIN = API_BASE.replace('/api', '');
+  // S'assurer que l'URL commence par /
+  const cleanUrl = avatarUrl.startsWith('/') ? avatarUrl : `/${avatarUrl}`;
+  return `${API_DOMAIN}${cleanUrl}`;
+};
+
 interface ContexteAuthentificationType {
   utilisateurConnecte: Utilisateur | null;
   connexionEnCours: boolean;
@@ -24,11 +39,27 @@ export const FournisseurAuthentification = ({ children }: { children: ReactNode 
     
     if (token && utilisateurStocke) {
       try {
+        // Charger temporairement l'utilisateur depuis localStorage avec avatar normalisé
+        try {
+          const userFromStorage = JSON.parse(utilisateurStocke);
+          if (userFromStorage && !userFromStorage.avatar && userFromStorage.avatar_url) {
+            userFromStorage.avatar = normaliserUrlAvatar(userFromStorage.avatar_url);
+            setUtilisateurConnecte(userFromStorage);
+          }
+        } catch (e) {
+          // Ignorer les erreurs de parsing
+        }
+        
         // Vérifier la validité du token en récupérant le profil
         authAPI.profile()
           .then((response: any) => {
             if (response.success && response.user) {
-              setUtilisateurConnecte(response.user);
+              // Mapper avatar_url vers avatar pour compatibilité et normaliser l'URL
+              const user = {
+                ...response.user,
+                avatar: normaliserUrlAvatar(response.user.avatar_url || response.user.avatar)
+              };
+              setUtilisateurConnecte(user);
               api.setToken(token);
             } else {
               // Token invalide, nettoyer silencieusement
@@ -62,10 +93,15 @@ export const FournisseurAuthentification = ({ children }: { children: ReactNode 
       const response: any = await authAPI.login(email, motDePasse);
       
       if (response.success && response.token && response.user) {
+        // Mapper avatar_url vers avatar pour compatibilité et normaliser l'URL
+        const user = {
+          ...response.user,
+          avatar: normaliserUrlAvatar(response.user.avatar_url || response.user.avatar)
+        };
         // Sauvegarder le token et l'utilisateur
         api.setToken(response.token);
-        setUtilisateurConnecte(response.user);
-        localStorage.setItem('utilisateurConnecte', JSON.stringify(response.user));
+        setUtilisateurConnecte(user);
+        localStorage.setItem('utilisateurConnecte', JSON.stringify(user));
       } else {
         throw new Error(response.message || 'Erreur lors de la connexion');
       }
@@ -95,16 +131,18 @@ export const FournisseurAuthentification = ({ children }: { children: ReactNode 
       if (donneesUtilisateur.role === 'tuteur') {
         donneesAPI.presentation = donneesUtilisateur.presentation || null;
         donneesAPI.experience = donneesUtilisateur.experience || null;
-        // Convertir les spécialités en format attendu
-        donneesAPI.langues_enseignees = donneesUtilisateur.langues_enseignees || ['Français'];
-        donneesAPI.niveaux_acceptes = donneesUtilisateur.niveaux_acceptes || [];
+        // S'assurer que langues_enseignees et niveaux_acceptes sont toujours des tableaux
+        donneesAPI.langues_enseignees = Array.isArray(donneesUtilisateur.langues_enseignees) 
+          ? donneesUtilisateur.langues_enseignees 
+          : (donneesUtilisateur.langues_enseignees ? [donneesUtilisateur.langues_enseignees] : ['Français']);
+        donneesAPI.niveaux_acceptes = Array.isArray(donneesUtilisateur.niveaux_acceptes) 
+          ? donneesUtilisateur.niveaux_acceptes 
+          : (donneesUtilisateur.niveaux_acceptes ? [donneesUtilisateur.niveaux_acceptes] : []);
         
-        // Si le frontend envoie 'specialites' (matières), on peut les utiliser
-        // mais le backend attend peut-être une autre structure pour les spécialités
-        if (donneesUtilisateur.specialites && Array.isArray(donneesUtilisateur.specialites)) {
-          // Les spécialités seront gérées séparément via les spécialités tuteurs
-          // Pour l'instant, on les ignore dans l'inscription initiale
-        }
+        // Informations professionnelles (optionnelles)
+        donneesAPI.profession = donneesUtilisateur.profession || null;
+        donneesAPI.formation_academique = donneesUtilisateur.formationAcademique || null;
+        donneesAPI.competences_techniques = donneesUtilisateur.competencesTechniques || null;
       }
 
       // Champs spécifiques aux élèves
@@ -115,13 +153,28 @@ export const FournisseurAuthentification = ({ children }: { children: ReactNode 
       }
 
       // Appel API Laravel pour l'inscription
-      const response: any = await authAPI.register(donneesAPI);
+      // Si c'est un tuteur avec des fichiers, utiliser registerWithFiles
+      let response: any;
+      if (donneesUtilisateur.role === 'tuteur' && (donneesUtilisateur.cvFile || donneesUtilisateur.pieceIdentiteFile)) {
+        response = await authAPI.registerWithFiles(
+          donneesAPI,
+          donneesUtilisateur.cvFile,
+          donneesUtilisateur.pieceIdentiteFile
+        );
+      } else {
+        response = await authAPI.register(donneesAPI);
+      }
       
       if (response.success && response.token && response.user) {
+        // Mapper avatar_url vers avatar pour compatibilité et normaliser l'URL
+        const user = {
+          ...response.user,
+          avatar: normaliserUrlAvatar(response.user.avatar_url || response.user.avatar)
+        };
         // Sauvegarder le token et l'utilisateur
         api.setToken(response.token);
-        setUtilisateurConnecte(response.user);
-        localStorage.setItem('utilisateurConnecte', JSON.stringify(response.user));
+        setUtilisateurConnecte(user);
+        localStorage.setItem('utilisateurConnecte', JSON.stringify(user));
       } else {
         throw new Error(response.message || 'Erreur lors de l\'inscription');
       }
@@ -133,8 +186,10 @@ export const FournisseurAuthentification = ({ children }: { children: ReactNode 
         const message = Array.isArray(firstError) ? firstError[0] : firstError;
         throw new Error(message || 'Erreur de validation');
       }
-      const message = error.message || 'Erreur lors de l\'inscription';
-      throw new Error(message);
+      // Afficher l'erreur détaillée si disponible
+      const errorMessage = error.response?.data?.error || error.response?.data?.message || error.message || 'Erreur lors de l\'inscription';
+      console.error('Erreur d\'inscription détaillée:', error.response?.data);
+      throw new Error(errorMessage);
     } finally {
       setConnexionEnCours(false);
     }

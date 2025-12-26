@@ -19,7 +19,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // Augmenter le temps d'exécution pour les requêtes avec upload de fichiers
+        if (request()->hasFile('cv_file') || request()->hasFile('piece_identite_file')) {
+            set_time_limit(120); // 2 minutes
+        }
     }
 }
 

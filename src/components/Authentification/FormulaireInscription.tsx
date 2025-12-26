@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Mail, Lock, User, Phone, ArrowRight, Users, BookOpen } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock, User, Phone, ArrowRight, Users, BookOpen, Upload, Briefcase, GraduationCap, FileText } from 'lucide-react';
 import { utiliserAuthentification } from '../../contexts/ContexteAuthentification';
 
 interface FormulaireInscriptionProps {
@@ -20,6 +20,14 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
     specialites: [] as string[],
     experience: '',
     diplomes: '',
+    presentation: '',
+    // Informations professionnelles (tuteurs)
+    profession: '',
+    formationAcademique: '',
+    competencesTechniques: '',
+    // CV et documents
+    cvFile: null as File | null,
+    pieceIdentiteFile: null as File | null,
     // Spécifique aux élèves
     niveau: '',
     objectifs: ''
@@ -27,6 +35,7 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
   const [afficherMotDePasse, setAfficherMotDePasse] = useState(false);
   const [erreur, setErreur] = useState('');
   const [chargement, setChargement] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ cv: number; pieceIdentite: number }>({ cv: 0, pieceIdentite: 0 });
 
   const { sInscrire } = utiliserAuthentification();
 
@@ -55,7 +64,24 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
         setErreur('Veuillez remplir tous les champs obligatoires');
         return;
       }
-      setEtapeActuelle(3);
+      // Pour les tuteurs, passer à l'étape 3 (informations personnelles détaillées)
+      // Pour les élèves, passer directement à l'étape 4 (mot de passe)
+      if (typeUtilisateur === 'tuteur') {
+        setEtapeActuelle(3);
+      } else {
+        setEtapeActuelle(4);
+      }
+    } else if (etapeActuelle === 3 && typeUtilisateur === 'tuteur') {
+      // Validation des documents pour les tuteurs
+      if (!donneesFormulaire.cvFile) {
+        setErreur('Veuillez télécharger votre CV');
+        return;
+      }
+      if (!donneesFormulaire.pieceIdentiteFile) {
+        setErreur('Veuillez télécharger votre pièce d\'identité');
+        return;
+      }
+      setEtapeActuelle(4);
     }
     setErreur('');
   };
@@ -71,14 +97,32 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
     e.preventDefault();
     setErreur('');
 
+    // Validation du mot de passe
+    if (!donneesFormulaire.motDePasse || donneesFormulaire.motDePasse.length < 6) {
+      setErreur('Le mot de passe doit contenir au moins 6 caractères');
+      return;
+    }
+
     if (donneesFormulaire.motDePasse !== donneesFormulaire.confirmerMotDePasse) {
       setErreur('Les mots de passe ne correspondent pas');
       return;
     }
 
-    if (donneesFormulaire.motDePasse.length < 6) {
-      setErreur('Le mot de passe doit contenir au moins 6 caractères');
-      return;
+    // Validation spécifique pour les tuteurs
+    if (typeUtilisateur === 'tuteur') {
+      if (!donneesFormulaire.specialites || donneesFormulaire.specialites.length === 0) {
+        setErreur('Veuillez sélectionner au moins une spécialité');
+        return;
+      }
+      // Validation des documents pour les tuteurs
+      if (!donneesFormulaire.cvFile) {
+        setErreur('Veuillez télécharger votre CV');
+        return;
+      }
+      if (!donneesFormulaire.pieceIdentiteFile) {
+        setErreur('Veuillez télécharger votre pièce d\'identité');
+        return;
+      }
     }
 
     setChargement(true);
@@ -92,7 +136,7 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
       await sInscrire(donneesInscription);
     } catch (error: any) {
       // Afficher le message d'erreur du backend
-      const messageErreur = error?.message || 'Erreur lors de l\'inscription. Veuillez réessayer.';
+      const messageErreur = error?.message || error?.response?.data?.message || 'Erreur lors de l\'inscription. Veuillez réessayer.';
       setErreur(messageErreur);
       console.error('Erreur inscription:', error);
     } finally {
@@ -218,7 +262,7 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
         {/* Indicateur de progression */}
         <div className="mb-8">
           <div className="flex items-center justify-center space-x-2">
-            {[1, 2, 3].map((etape) => (
+            {(typeUtilisateur === 'tuteur' ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]).map((etape) => (
               <div
                 key={etape}
                 className={`w-3 h-3 rounded-full ${
@@ -228,7 +272,7 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
             ))}
           </div>
           <p className="text-center text-sm text-gray-500 mt-2">
-            Étape {etapeActuelle} sur 3
+            Étape {etapeActuelle} sur {typeUtilisateur === 'tuteur' ? 5 : 4}
           </p>
         </div>
 
@@ -246,6 +290,13 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
                 <h3 className="text-lg font-semibold text-gray-900 mb-4">
                   Informations personnelles
                 </h3>
+                {typeUtilisateur === 'tuteur' && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
+                    <p className="text-sm text-blue-800">
+                      <strong>Note :</strong> Vous serez invité à créer votre mot de passe à l'étape suivante, après avoir fourni vos informations personnelles détaillées et vos documents.
+                    </p>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
@@ -254,13 +305,12 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
                     </label>
                     <div className="relative">
                       <User className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-                      <input
-                        type="text"
-                        value={donneesFormulaire.prenom}
-                        onChange={(e) => gererChangementChamp('prenom', e.target.value)}
-                        className="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                        required
-                      />
+                    <input
+                      type="text"
+                      value={donneesFormulaire.prenom}
+                      onChange={(e) => gererChangementChamp('prenom', e.target.value)}
+                      className="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
                     </div>
                   </div>
 
@@ -273,7 +323,6 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
                       value={donneesFormulaire.nom}
                       onChange={(e) => gererChangementChamp('nom', e.target.value)}
                       className="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      required
                     />
                   </div>
                 </div>
@@ -289,7 +338,6 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
                       value={donneesFormulaire.email}
                       onChange={(e) => gererChangementChamp('email', e.target.value)}
                       className="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      required
                     />
                   </div>
                 </div>
@@ -312,8 +360,135 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
               </div>
             )}
 
-            {/* Étape 3: Mot de passe et informations spécifiques */}
-            {etapeActuelle === 3 && (
+            {/* Étape 3: Informations professionnelles et documents (uniquement pour les tuteurs) */}
+            {etapeActuelle === 3 && typeUtilisateur === 'tuteur' && (
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                  Informations professionnelles et documents
+                </h3>
+                <p className="text-sm text-gray-600 mb-4">
+                  Ces informations seront vérifiées par l'administrateur avant la validation de votre profil.
+                </p>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Profession
+                  </label>
+                  <div className="relative">
+                    <Briefcase className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
+                    <input
+                      type="text"
+                      value={donneesFormulaire.profession}
+                      onChange={(e) => gererChangementChamp('profession', e.target.value)}
+                      className="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      placeholder="Ex: Enseignant, Ingénieur..."
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Formation académique
+                  </label>
+                  <div className="relative">
+                    <GraduationCap className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
+                    <textarea
+                      value={donneesFormulaire.formationAcademique}
+                      onChange={(e) => gererChangementChamp('formationAcademique', e.target.value)}
+                      className="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      rows={3}
+                      placeholder="Diplômes, certifications, formations..."
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Compétences techniques
+                  </label>
+                  <textarea
+                    value={donneesFormulaire.competencesTechniques}
+                    onChange={(e) => gererChangementChamp('competencesTechniques', e.target.value)}
+                    className="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    rows={3}
+                    placeholder="Compétences spécifiques, outils maîtrisés..."
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    CV (PDF, DOC, DOCX) *
+                  </label>
+                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-400 transition-colors">
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          if (file.size > 5 * 1024 * 1024) {
+                            setErreur('Le fichier CV ne doit pas dépasser 5 Mo');
+                            return;
+                          }
+                          gererChangementChamp('cvFile', file);
+                          setErreur(''); // Réinitialiser l'erreur si un fichier valide est sélectionné
+                        }
+                      }}
+                      className="hidden"
+                      id="cv-upload"
+                    />
+                    <label
+                      htmlFor="cv-upload"
+                      className="cursor-pointer flex flex-col items-center space-y-2"
+                    >
+                      <Upload className="h-8 w-8 text-gray-400" />
+                      <span className="text-sm text-gray-600">
+                        {donneesFormulaire.cvFile ? donneesFormulaire.cvFile.name : 'Cliquez pour télécharger votre CV'}
+                      </span>
+                      <span className="text-xs text-gray-500">PDF, DOC ou DOCX (max 5 Mo)</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Pièce d'identité (CNI, Passeport) *
+                  </label>
+                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-400 transition-colors">
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          if (file.size > 5 * 1024 * 1024) {
+                            setErreur('Le fichier ne doit pas dépasser 5 Mo');
+                            return;
+                          }
+                          gererChangementChamp('pieceIdentiteFile', file);
+                          setErreur(''); // Réinitialiser l'erreur si un fichier valide est sélectionné
+                        }
+                      }}
+                      className="hidden"
+                      id="piece-identite-upload"
+                    />
+                    <label
+                      htmlFor="piece-identite-upload"
+                      className="cursor-pointer flex flex-col items-center space-y-2"
+                    >
+                      <FileText className="h-8 w-8 text-gray-400" />
+                      <span className="text-sm text-gray-600">
+                        {donneesFormulaire.pieceIdentiteFile ? donneesFormulaire.pieceIdentiteFile.name : 'Cliquez pour télécharger votre pièce d\'identité'}
+                      </span>
+                      <span className="text-xs text-gray-500">PDF, JPG ou PNG (max 5 Mo)</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Étape 4: Mot de passe et informations spécifiques */}
+            {etapeActuelle === 4 && (
               <div className="space-y-4">
                 <h3 className="text-lg font-semibold text-gray-900 mb-4">
                   Sécurité et préférences
@@ -330,7 +505,6 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
                       value={donneesFormulaire.motDePasse}
                       onChange={(e) => gererChangementChamp('motDePasse', e.target.value)}
                       className="block w-full pl-10 pr-10 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      required
                     />
                     <button
                       type="button"
@@ -355,7 +529,6 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
                     value={donneesFormulaire.confirmerMotDePasse}
                     onChange={(e) => gererChangementChamp('confirmerMotDePasse', e.target.value)}
                     className="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    required
                   />
                 </div>
 
@@ -410,7 +583,6 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
                         value={donneesFormulaire.niveau}
                         onChange={(e) => gererChangementChamp('niveau', e.target.value)}
                         className="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                        required
                       >
                         <option value="">Sélectionnez votre niveau</option>
                         {niveaux.map((niveau) => (
@@ -446,7 +618,7 @@ const FormulaireInscription: React.FC<FormulaireInscriptionProps> = ({ onBascule
                 Retour
               </button>
 
-              {etapeActuelle === 2 ? (
+              {(etapeActuelle === 2 || (etapeActuelle === 3 && typeUtilisateur === 'tuteur')) ? (
                 <button
                   type="button"
                   onClick={gererEtapeSuivante}

@@ -21,15 +21,25 @@ class EvaluationController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = auth()->user();
-        $query = Evaluation::with(['session', 'evaluateur', 'evalue']);
+        
+        // Charger toutes les relations nécessaires pour l'affichage
+        $query = Evaluation::with([
+            'session.tuteur.user',
+            'session.eleve.user',
+            'session.cours.matiere',
+            'evaluateur',
+            'evalue'
+        ]);
 
         // Filtrer selon le rôle
         if ($user->role === 'eleve') {
+            // Les élèves voient uniquement leurs propres évaluations
             $query->where('evaluateur_id', $user->id);
         } elseif ($user->role === 'tuteur') {
-            $query->where('evalue_id', $user->id);
+            // Les tuteurs voient uniquement les évaluations les concernant et qui sont visibles
+            $query->where('evalue_id', $user->id)->where('est_visible', true);
         }
-        // Note: les évaluations utilisent user_id directement, pas besoin de vérifier eleve/tuteur
+        // Pour les admins, voir toutes les évaluations (pas de filtre)
 
         // Filtres
         if ($request->has('session_id')) {

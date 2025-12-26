@@ -50,6 +50,16 @@ class Cours extends Model
         return $this->hasMany(Ressource::class);
     }
 
+    public function lecons()
+    {
+        return $this->hasMany(Lecon::class)->orderBy('ordre', 'asc');
+    }
+
+    public function leconsActives()
+    {
+        return $this->hasMany(Lecon::class)->where('est_actif', true)->orderBy('ordre', 'asc');
+    }
+
     public function niveauxScolaires()
     {
         return $this->belongsToMany(NiveauScolaire::class, 'cours_niveaux', 'cours_id', 'niveau_scolaire_id')

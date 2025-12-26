@@ -16,10 +16,12 @@ class NiveauScolaire extends Model
         'ordre',
         'cycle',
         'description',
+        'actif',
     ];
 
     protected $casts = [
         'ordre' => 'integer',
+        'actif' => 'boolean',
     ];
 
     // Relations

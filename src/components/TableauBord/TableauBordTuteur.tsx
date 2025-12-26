@@ -118,18 +118,18 @@ const TableauBordTuteur: React.FC<TableauBordTuteurProps> = ({ onNavigation }) =
   return (
     <div className="space-y-4">
       {/* Message de bienvenue */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-100 rounded-xl p-4 border border-blue-200">
-        <h1 className="text-xl font-bold text-gray-900 mb-1">
+      <div className="bg-gradient-to-r from-blue-50 to-indigo-100 rounded-xl p-3 sm:p-4 border border-blue-200">
+        <h1 className="text-lg sm:text-xl font-bold text-gray-900 mb-1">
           Bonjour {utilisateurConnecte?.prenom} ! 👋
         </h1>
-        <p className="text-sm text-gray-600">
+        <p className="text-xs sm:text-sm text-gray-600">
           Vous avez {statistiques.sessionsAujourdhui} session{statistiques.sessionsAujourdhui > 1 ? 's' : ''} programmée{statistiques.sessionsAujourdhui > 1 ? 's' : ''} aujourd'hui. 
           Bonne journée d'enseignement !
         </p>
       </div>
 
       {/* Statistiques principales */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <CarteStatistique
           titre="Sessions Aujourd'hui"
           valeur={statistiques.sessionsAujourdhui}
@@ -158,7 +158,7 @@ const TableauBordTuteur: React.FC<TableauBordTuteurProps> = ({ onNavigation }) =
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
         {/* Prochaine session */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
           <div className="flex items-center justify-between mb-3">
@@ -243,7 +243,7 @@ const TableauBordTuteur: React.FC<TableauBordTuteurProps> = ({ onNavigation }) =
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
         <h3 className="text-base font-semibold text-gray-900 mb-3">Actions Rapides</h3>
         
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <button 
             onClick={() => naviguerVers('planning')}
             className="flex items-center space-x-2.5 p-3 border border-gray-300 rounded-lg hover:bg-blue-50 hover:border-blue-300 active:scale-98 transition-all duration-200 shadow-sm hover:shadow-md group"

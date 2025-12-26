@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, Users, MapPin, Video, Filter, Search, Eye, Edit, Trash2, Star, Loader2, Check } from 'lucide-react';
+import { Calendar, Clock, Users, MapPin, Video, Filter, Search, Eye, Edit, Trash2, Star, Loader2, Check, CreditCard, DollarSign, CheckCircle } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { utiliserAuthentification } from '../../contexts/ContexteAuthentification';
 import { sessionsAPI, reservationsAPI } from '../../lib/api';
+import ModalPaiementReservation from '../Paiements/ModalPaiementReservation';
 
 interface Session {
   id: string;
@@ -20,6 +21,8 @@ interface Session {
   notes?: string;
   type?: 'session' | 'reservation'; // Pour distinguer les réservations
   reservationId?: string; // ID de la réservation si c'est une réservation
+  paiement_reussi?: boolean; // Statut de paiement pour les élèves
+  peut_acceder_video?: boolean; // Si l'élève peut accéder à la vidéo
 }
 
 const VoirToutesSessions: React.FC = () => {
@@ -33,6 +36,8 @@ const VoirToutesSessions: React.FC = () => {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [reservationAPayer, setReservationAPayer] = useState<Session | null>(null);
+  const [modalPaiement, setModalPaiement] = useState(false);
 
   useEffect(() => {
     chargerSessions();
@@ -51,16 +56,16 @@ const VoirToutesSessions: React.FC = () => {
         params.recherche = recherche;
       }
 
-      // Charger les sessions ET les réservations (pour les élèves et les tuteurs)
+      // Charger les sessions ET les réservations (pour les élèves, les tuteurs et les admins)
       const [sessionsResponse, reservationsResponse] = await Promise.all([
         sessionsAPI.list(params),
-        (utilisateurConnecte?.role === 'eleve' || utilisateurConnecte?.role === 'tuteur')
+        (utilisateurConnecte?.role === 'eleve' || utilisateurConnecte?.role === 'tuteur' || utilisateurConnecte?.role === 'admin')
           ? reservationsAPI.list({})
           : Promise.resolve({ reservations: [] })
       ]) as any[];
 
       const sessionsRecues = sessionsResponse.sessions?.data || sessionsResponse.sessions || [];
-      const reservationsRecues = (utilisateurConnecte?.role === 'eleve' || utilisateurConnecte?.role === 'tuteur')
+      const reservationsRecues = (utilisateurConnecte?.role === 'eleve' || utilisateurConnecte?.role === 'tuteur' || utilisateurConnecte?.role === 'admin')
         ? (reservationsResponse.reservations?.data || reservationsResponse.reservations || [])
         : [];
 
@@ -78,30 +83,43 @@ const VoirToutesSessions: React.FC = () => {
         lienVideo: s.lien_videoconference,
         evaluation: s.evaluation?.note_globale,
         notes: s.notes || s.description,
-        type: 'session' // Pour distinguer des réservations
+        type: 'session', // Pour distinguer des réservations
+        paiement_reussi: s.paiement_reussi ?? (utilisateurConnecte?.role !== 'eleve' ? true : false), // Par défaut, les tuteurs ont accès
+        peut_acceder_video: s.peut_acceder_video ?? (utilisateurConnecte?.role !== 'eleve' ? true : false)
       }));
 
       // Convertir les réservations en format Session pour les afficher aussi
-      // Note: Les réservations confirmées créent une session, donc on ne les affiche que si elles sont en attente
-      // Les réservations confirmées seront affichées comme sessions normales
+      // Note: Les réservations confirmées créent automatiquement une session lors de la confirmation
+      // Donc on ne doit afficher QUE les réservations en attente pour éviter les doublons
+      // Les réservations confirmées seront affichées comme sessions normales (avec le bon statut: programmee, en_cours, terminee)
       const reservationsAdaptees: Session[] = reservationsRecues
-        .filter((r: any) => r.statut === 'en_attente') // Seulement les réservations en attente
-        .map((r: any) => ({
-          id: `reservation-${r.id}`,
-          titre: r.cours?.titre || 'Réservation',
-          tuteur: r.tuteur?.user ? `${r.tuteur.user.prenom} ${r.tuteur.user.nom}` : 'Tuteur',
-          eleve: r.eleve?.user ? `${r.eleve.user.prenom} ${r.eleve.user.nom}` : 'Élève',
-          matiere: r.cours?.matiere?.nom || 'Matière',
-          dateHeure: new Date(r.date_heure_souhaitee),
-          duree: r.duree_minutes || 60,
-          statut: r.statut === 'en_attente' ? 'en_attente' : (r.statut === 'confirmee' ? 'programmee' : r.statut),
-          prix: r.prix || 0,
-          lienVideo: undefined,
-          evaluation: undefined,
-          notes: r.notes,
-          type: 'reservation', // Pour distinguer des sessions
-          reservationId: r.id.toString() // ID de la réservation pour la confirmation/annulation
-        }));
+        .filter((r: any) => {
+          // Afficher seulement les réservations en attente
+          // Les réservations confirmées sont déjà converties en sessions et affichées dans sessionsAdaptees
+          return r.statut === 'en_attente';
+        })
+        .map((r: any) => {
+          // Vérifier si la réservation a un paiement réussi
+          const aPaiementReussi = r.paiements && Array.isArray(r.paiements) && r.paiements.some((p: any) => p.statut === 'reussie');
+          
+          return {
+            id: `reservation-${r.id}`,
+            titre: r.cours?.titre || 'Réservation',
+            tuteur: r.tuteur?.user ? `${r.tuteur.user.prenom} ${r.tuteur.user.nom}` : 'Tuteur',
+            eleve: r.eleve?.user ? `${r.eleve.user.prenom} ${r.eleve.user.nom}` : 'Élève',
+            matiere: r.cours?.matiere?.nom || 'Matière',
+            dateHeure: new Date(r.date_heure_souhaitee),
+            duree: r.duree_minutes || 60,
+            statut: 'en_attente',
+            prix: r.prix || 0,
+            lienVideo: undefined,
+            evaluation: undefined,
+            notes: r.notes,
+            type: 'reservation', // Pour distinguer des sessions
+            reservationId: r.id.toString(), // ID de la réservation pour la confirmation/annulation
+            paiement_reussi: aPaiementReussi || false // Statut de paiement
+          };
+        });
 
       // Combiner sessions et réservations
       const toutesLesDonnees = [...sessionsAdaptees, ...reservationsAdaptees];
@@ -319,6 +337,39 @@ const VoirToutesSessions: React.FC = () => {
         </div>
       </div>
 
+      {/* Message de guidance pour les élèves - Étape 3: Paiement */}
+      {utilisateurConnecte?.role === 'eleve' && sessionsFiltrees.some(s => s.type === 'reservation' && !s.paiement_reussi) && (
+        <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl border border-green-200 p-6 mb-6">
+          <div className="flex items-start space-x-4">
+            <div className="flex-shrink-0">
+              <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
+                <CreditCard className="text-green-600" size={24} />
+              </div>
+            </div>
+            <div className="flex-1">
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">
+                Étape 3 : Payer pour accéder au cours
+              </h3>
+              <p className="text-sm text-gray-700 mb-3">
+                Vous avez des réservations en attente de paiement. Une fois le paiement effectué, vous pourrez accéder au contenu complet du cours.
+              </p>
+              <div className="flex items-center space-x-2 text-sm text-gray-600">
+                <CheckCircle className="text-green-600" size={16} />
+                <span>✓ Étape 1 : Trouver un tuteur - Terminée</span>
+              </div>
+              <div className="flex items-center space-x-2 text-sm text-gray-600 mt-1">
+                <CheckCircle className="text-green-600" size={16} />
+                <span>✓ Étape 2 : Réserver une session - Terminée</span>
+              </div>
+              <div className="flex items-center space-x-2 text-sm font-medium text-blue-600 mt-2">
+                <CreditCard className="text-blue-600" size={16} />
+                <span>→ Étape 3 : Payer maintenant (en cours)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Liste des sessions */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-200">
         <div className="p-6 border-b border-gray-200">
@@ -329,39 +380,52 @@ const VoirToutesSessions: React.FC = () => {
 
         <div className="divide-y divide-gray-200">
           {sessionsFiltrees.map((session) => (
-            <div key={session.id} className="p-6 hover:bg-gray-50 transition-colors">
+            <div key={session.id} className={`p-6 hover:bg-gray-50 transition-colors ${
+              session.type === 'reservation' && !session.paiement_reussi && utilisateurConnecte?.role === 'eleve'
+                ? 'bg-orange-50 border-l-4 border-l-orange-500' 
+                : ''
+            }`}>
               <div className="flex items-center justify-between">
                 <div className="flex-1">
-                  <div className="flex items-center space-x-3 mb-3">
-                    <h4 className="text-lg font-semibold text-gray-900">{session.titre}</h4>
-                    <div className={`flex items-center space-x-1 px-2 py-1 rounded-full text-xs font-medium border ${obtenirCouleurStatut(session.statut)}`}>
+                  {/* Badge pour réservation en attente de paiement */}
+                  {session.type === 'reservation' && !session.paiement_reussi && utilisateurConnecte?.role === 'eleve' && (
+                    <div className="mb-2 flex items-center space-x-2">
+                      <span className="px-3 py-1 bg-orange-100 text-orange-700 rounded-full text-xs font-medium flex items-center space-x-1">
+                        <CreditCard size={12} />
+                        <span>Paiement requis - {session.prix.toLocaleString()} CFA</span>
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:space-x-3 mb-3 gap-2">
+                    <h4 className="text-base sm:text-lg font-semibold text-gray-900 truncate flex-1 min-w-0">{session.titre}</h4>
+                    <div className={`flex items-center space-x-1 px-2 py-1 rounded-full text-xs font-medium border flex-shrink-0 ${obtenirCouleurStatut(session.statut)}`}>
                       {obtenirIconeStatut(session.statut)}
-                      <span className="ml-1 capitalize">
+                      <span className="ml-1 capitalize whitespace-nowrap">
                         {session.type === 'reservation' && session.statut === 'en_attente' ? 'Réservation en attente' : session.statut.replace('_', ' ')}
                       </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm text-gray-600 mb-3">
-                    <div className="flex items-center">
-                      <Users size={16} className="mr-2" />
-                      <span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 text-sm text-gray-600 mb-3">
+                    <div className="flex items-center min-w-0">
+                      <Users size={16} className="mr-2 flex-shrink-0" />
+                      <span className="truncate" title={utilisateurConnecte?.role === 'tuteur' ? session.eleve : session.tuteur}>
                         {utilisateurConnecte?.role === 'tuteur'
                           ? `Élève: ${session.eleve}`
                           : `Tuteur: ${session.tuteur}`
                         }
                       </span>
                     </div>
-                    <div className="flex items-center">
-                      <Clock size={16} className="mr-2" />
-                      <span>{format(session.dateHeure, 'dd/MM/yyyy HH:mm', { locale: fr })}</span>
+                    <div className="flex items-center min-w-0">
+                      <Clock size={16} className="mr-2 flex-shrink-0" />
+                      <span className="truncate">{format(session.dateHeure, 'dd/MM/yyyy HH:mm', { locale: fr })}</span>
                     </div>
-                    <div className="flex items-center">
-                      <MapPin size={16} className="mr-2" />
-                      <span>{session.matiere} • {session.duree}min</span>
+                    <div className="flex items-center min-w-0">
+                      <MapPin size={16} className="mr-2 flex-shrink-0" />
+                      <span className="truncate">{session.matiere} • {session.duree}min</span>
                     </div>
-                    <div className="flex items-center">
-                      <span className="font-semibold text-blue-600">{session.prix.toLocaleString()} CFA</span>
+                    <div className="flex items-center min-w-0">
+                      <span className="font-semibold text-blue-600 truncate">{session.prix.toLocaleString()} CFA</span>
                     </div>
                   </div>
 
@@ -380,9 +444,50 @@ const VoirToutesSessions: React.FC = () => {
 
                 <div className="flex items-center space-x-2 ml-4">
                   {session.lienVideo && (session.statut === 'programmee' || session.statut === 'en_cours') && (
-                    <button className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Rejoindre la session">
-                      <Video size={20} />
-                    </button>
+                    utilisateurConnecte?.role === 'eleve' && !session.paiement_reussi ? (
+                      <button 
+                        onClick={() => {
+                          setErreur(`Paiement requis pour accéder à cette session. Prix: ${session.prix.toLocaleString()} CFA`);
+                          // Optionnel : rediriger vers la page de paiement
+                          window.dispatchEvent(new CustomEvent('navigation', { detail: { onglet: 'paiements-locaux' } }));
+                        }}
+                        className="p-2 text-orange-600 hover:bg-orange-50 rounded-lg transition-colors" 
+                        title="Paiement requis pour accéder à la session"
+                      >
+                        <Video size={20} />
+                      </button>
+                    ) : (
+                      <button 
+                        onClick={async () => {
+                          try {
+                            setErreur(null);
+                            const response = await sessionsAPI.join(session.id);
+                            if (response.success && response.lien_videoconference) {
+                              window.open(response.lien_videoconference, '_blank');
+                            }
+                          } catch (error: any) {
+                            console.error('Erreur lors de la récupération du lien:', error);
+                            if (error?.response?.status === 402) {
+                              setErreur('Paiement requis pour accéder à cette session');
+                              // Rediriger vers la page de paiement
+                              setTimeout(() => {
+                                window.dispatchEvent(new CustomEvent('navigation', { detail: { onglet: 'paiements-locaux' } }));
+                              }, 2000);
+                            } else {
+                              const messageErreur = error?.response?.data?.message 
+                                || error?.message 
+                                || 'Erreur lors de l\'accès à la session';
+                              setErreur(messageErreur);
+                            }
+                            setTimeout(() => setErreur(null), 5000);
+                          }
+                        }}
+                        className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" 
+                        title="Rejoindre la session"
+                      >
+                        <Video size={20} />
+                      </button>
+                    )
                   )}
                   <button
                     onClick={() => ouvrirModalDetails(session)}
@@ -391,6 +496,23 @@ const VoirToutesSessions: React.FC = () => {
                   >
                     <Eye size={20} />
                   </button>
+                  
+                  {/* Bouton pour payer une réservation (élèves) */}
+                  {utilisateurConnecte?.role === 'eleve' && session.type === 'reservation' && 
+                   (session.statut === 'en_attente' || session.statut === 'programmee') && 
+                   session.reservationId && !session.paiement_reussi && (
+                    <button
+                      onClick={() => {
+                        setReservationAPayer(session);
+                        setModalPaiement(true);
+                      }}
+                      className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
+                      title="Payer la réservation"
+                    >
+                      <CreditCard size={20} />
+                    </button>
+                  )}
+
                   {/* Boutons pour les élèves : Annuler une réservation en attente */}
                   {utilisateurConnecte?.role === 'eleve' && session.type === 'reservation' && session.statut === 'en_attente' && session.reservationId && (
                     <button
@@ -419,38 +541,141 @@ const VoirToutesSessions: React.FC = () => {
 
                   {/* Boutons pour les tuteurs : Confirmer une réservation en attente */}
                   {utilisateurConnecte?.role === 'tuteur' && session.type === 'reservation' && session.statut === 'en_attente' && session.reservationId && (
+                    <>
+                      <button
+                        onClick={async () => {
+                          if (window.confirm('Voulez-vous confirmer cette réservation ? Une session sera automatiquement créée.')) {
+                            try {
+                              setErreur(null);
+                              const response = await reservationsAPI.confirm(session.reservationId!);
+                              console.log('Réservation confirmée:', response);
+                              await chargerSessions();
+                            } catch (error: any) {
+                              console.error('Erreur confirmation:', error);
+                              const messageErreur = error?.response?.data?.message
+                                || error?.message
+                                || 'Erreur lors de la confirmation';
+                              setErreur(messageErreur);
+                              setTimeout(() => setErreur(null), 5000);
+                            }
+                          }
+                        }}
+                        className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
+                        title="Confirmer la réservation"
+                      >
+                        <Check size={20} />
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (window.confirm('Voulez-vous annuler cette réservation ? Cette action ne peut être effectuée qu\'au moins 24 heures avant la date prévue.')) {
+                            try {
+                              setErreur(null);
+                              await reservationsAPI.cancel(session.reservationId!);
+                              await chargerSessions();
+                            } catch (error: any) {
+                              console.error('Erreur annulation:', error);
+                              const messageErreur = error?.response?.data?.message
+                                || error?.message
+                                || 'Erreur lors de l\'annulation';
+                              setErreur(messageErreur);
+                              setTimeout(() => setErreur(null), 5000);
+                            }
+                          }
+                        }}
+                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Annuler la réservation (au moins 24h avant)"
+                      >
+                        <Trash2 size={20} />
+                      </button>
+                    </>
+                  )}
+
+                  {/* Boutons pour les tuteurs : Annuler une réservation confirmée */}
+                  {utilisateurConnecte?.role === 'tuteur' && session.type === 'reservation' && session.statut === 'programmee' && session.reservationId && (
                     <button
                       onClick={async () => {
-                        if (window.confirm('Voulez-vous confirmer cette réservation ? Une session sera automatiquement créée.')) {
+                        if (window.confirm('Voulez-vous annuler cette réservation confirmée ? Cette action ne peut être effectuée qu\'au moins 24 heures avant la date prévue.')) {
                           try {
                             setErreur(null);
-                            const response = await reservationsAPI.confirm(session.reservationId!);
-                            console.log('Réservation confirmée:', response);
+                            await reservationsAPI.cancel(session.reservationId!);
                             await chargerSessions();
                           } catch (error: any) {
-                            console.error('Erreur confirmation:', error);
+                            console.error('Erreur annulation:', error);
                             const messageErreur = error?.response?.data?.message
                               || error?.message
-                              || 'Erreur lors de la confirmation';
+                              || 'Erreur lors de l\'annulation';
                             setErreur(messageErreur);
                             setTimeout(() => setErreur(null), 5000);
                           }
                         }
                       }}
-                      className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
-                      title="Confirmer la réservation"
+                      className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                      title="Annuler la réservation (au moins 24h avant)"
                     >
-                      <Check size={20} />
+                      <Trash2 size={20} />
+                    </button>
+                  )}
+
+                  {/* Boutons pour les admins : Annuler une réservation */}
+                  {utilisateurConnecte?.role === 'admin' && session.type === 'reservation' && (session.statut === 'en_attente' || session.statut === 'programmee') && session.reservationId && (
+                    <button
+                      onClick={async () => {
+                        if (window.confirm('Voulez-vous annuler cette réservation en tant qu\'administrateur ?')) {
+                          try {
+                            setErreur(null);
+                            await reservationsAPI.cancel(session.reservationId!);
+                            await chargerSessions();
+                          } catch (error: any) {
+                            console.error('Erreur annulation:', error);
+                            const messageErreur = error?.response?.data?.message
+                              || error?.message
+                              || 'Erreur lors de l\'annulation';
+                            setErreur(messageErreur);
+                            setTimeout(() => setErreur(null), 5000);
+                          }
+                        }
+                      }}
+                      className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                      title="Annuler la réservation (admin)"
+                    >
+                      <Trash2 size={20} />
                     </button>
                   )}
 
                   {/* Boutons pour les tuteurs : Gérer les sessions programmées */}
-                  {utilisateurConnecte?.role === 'tuteur' && session.statut === 'programmee' && session.type !== 'reservation' && (
+                  {utilisateurConnecte?.role === 'tuteur' && session.statut === 'programmee' && session.type !== 'reservation' && !session.id.startsWith('reservation-') && (
                     <>
-                      <button className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Modifier la session">
+                      <button 
+                        onClick={async () => {
+                          // Naviguer vers la page de modification ou ouvrir un modal
+                          sessionStorage.setItem('sessionAModifier', session.id);
+                          window.dispatchEvent(new CustomEvent('navigation', { detail: { onglet: 'mes-eleves' } }));
+                        }}
+                        className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" 
+                        title="Modifier la session"
+                      >
                         <Edit size={20} />
                       </button>
-                      <button className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Supprimer la session">
+                      <button 
+                        onClick={async () => {
+                          if (window.confirm('Voulez-vous vraiment supprimer cette session ?')) {
+                            try {
+                              setErreur(null);
+                              await sessionsAPI.delete(session.id);
+                              await chargerSessions();
+                            } catch (error: any) {
+                              console.error('Erreur suppression:', error);
+                              const messageErreur = error?.response?.data?.message
+                                || error?.message
+                                || 'Erreur lors de la suppression';
+                              setErreur(messageErreur);
+                              setTimeout(() => setErreur(null), 5000);
+                            }
+                          }
+                        }}
+                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors" 
+                        title="Supprimer la session"
+                      >
                         <Trash2 size={20} />
                       </button>
                     </>
@@ -568,13 +793,58 @@ const VoirToutesSessions: React.FC = () => {
                 </div>
               )}
 
-              {sessionSelectionnee.lienVideo && sessionSelectionnee.statut === 'programmee' && (
+              {sessionSelectionnee.lienVideo && (sessionSelectionnee.statut === 'programmee' || sessionSelectionnee.statut === 'en_cours') && (
                 <div>
                   <h5 className="font-medium text-gray-900 mb-2">Accès à la session</h5>
-                  <button className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
-                    <Video size={20} />
-                    <span>Rejoindre la session</span>
-                  </button>
+                  {utilisateurConnecte?.role === 'eleve' && !sessionSelectionnee.paiement_reussi ? (
+                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+                      <p className="text-orange-800 mb-3">
+                        <strong>Paiement requis</strong> pour accéder à cette session.
+                      </p>
+                      <p className="text-sm text-orange-700 mb-3">
+                        Prix: <strong>{sessionSelectionnee.prix.toLocaleString()} CFA</strong>
+                      </p>
+                      <button 
+                        onClick={() => {
+                          window.dispatchEvent(new CustomEvent('navigation', { detail: { onglet: 'paiements-locaux' } }));
+                        }}
+                        className="flex items-center space-x-2 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition-colors"
+                      >
+                        <Video size={20} />
+                        <span>Payer et accéder</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button 
+                      onClick={async () => {
+                        try {
+                          setErreur(null);
+                          const response = await sessionsAPI.join(sessionSelectionnee.id);
+                          if (response.success && response.lien_videoconference) {
+                            window.open(response.lien_videoconference, '_blank');
+                          }
+                        } catch (error: any) {
+                          console.error('Erreur lors de la récupération du lien:', error);
+                          if (error?.response?.status === 402) {
+                            setErreur('Paiement requis pour accéder à cette session');
+                            setTimeout(() => {
+                              window.dispatchEvent(new CustomEvent('navigation', { detail: { onglet: 'paiements-locaux' } }));
+                            }, 2000);
+                          } else {
+                            const messageErreur = error?.response?.data?.message 
+                              || error?.message 
+                              || 'Erreur lors de l\'accès à la session';
+                            setErreur(messageErreur);
+                          }
+                          setTimeout(() => setErreur(null), 5000);
+                        }
+                      }}
+                      className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                    >
+                      <Video size={20} />
+                      <span>Rejoindre la session</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -586,14 +856,161 @@ const VoirToutesSessions: React.FC = () => {
               >
                 Fermer
               </button>
-              {utilisateurConnecte?.role === 'tuteur' && sessionSelectionnee.statut === 'programmee' && (
-                <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
-                  Modifier
+              
+              {/* Bouton pour payer une réservation (élèves) */}
+              {utilisateurConnecte?.role === 'eleve' && sessionSelectionnee.type === 'reservation' && 
+               (sessionSelectionnee.statut === 'en_attente' || sessionSelectionnee.statut === 'programmee') && 
+               sessionSelectionnee.reservationId && !sessionSelectionnee.paiement_reussi && (
+                <button
+                  onClick={() => {
+                    setModalDetails(false);
+                    setReservationAPayer(sessionSelectionnee);
+                    setModalPaiement(true);
+                  }}
+                  className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center space-x-2"
+                >
+                  <CreditCard size={20} />
+                  <span>Payer ({sessionSelectionnee.prix.toLocaleString()} CFA)</span>
+                </button>
+              )}
+
+              {/* Seuls les tuteurs peuvent modifier leurs sessions */}
+              {utilisateurConnecte?.role === 'tuteur' && sessionSelectionnee.statut === 'programmee' && sessionSelectionnee.type !== 'reservation' && !sessionSelectionnee.id.startsWith('reservation-') && (
+                <>
+                  <button 
+                    onClick={() => {
+                      sessionStorage.setItem('sessionAModifier', sessionSelectionnee.id);
+                      setModalDetails(false);
+                      window.dispatchEvent(new CustomEvent('navigation', { detail: { onglet: 'mes-eleves' } }));
+                    }}
+                    className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                  >
+                    Modifier
+                  </button>
+                  <button 
+                    onClick={async () => {
+                      if (window.confirm('Voulez-vous vraiment supprimer cette session ?')) {
+                        try {
+                          setErreur(null);
+                          await sessionsAPI.delete(sessionSelectionnee.id);
+                          setModalDetails(false);
+                          await chargerSessions();
+                        } catch (error: any) {
+                          console.error('Erreur suppression:', error);
+                          const messageErreur = error?.response?.data?.message
+                            || error?.message
+                            || 'Erreur lors de la suppression';
+                          setErreur(messageErreur);
+                          setTimeout(() => setErreur(null), 5000);
+                        }
+                      }
+                    }}
+                    className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                  >
+                    Supprimer
+                  </button>
+                </>
+              )}
+              {/* Les élèves peuvent annuler leurs réservations en attente ou confirmées (au moins 24h avant) */}
+              {utilisateurConnecte?.role === 'eleve' && sessionSelectionnee.type === 'reservation' && (sessionSelectionnee.statut === 'en_attente' || sessionSelectionnee.statut === 'programmee') && sessionSelectionnee.reservationId && (
+                <button 
+                  onClick={async () => {
+                    if (window.confirm('Voulez-vous annuler cette réservation ? Cette action ne peut être effectuée qu\'au moins 24 heures avant la date prévue.')) {
+                      try {
+                        setErreur(null);
+                        await reservationsAPI.cancel(sessionSelectionnee.reservationId!);
+                        setModalDetails(false);
+                        await chargerSessions();
+                      } catch (error: any) {
+                        console.error('Erreur annulation:', error);
+                        const messageErreur = error?.response?.data?.message
+                          || error?.message
+                          || 'Erreur lors de l\'annulation';
+                        setErreur(messageErreur);
+                        setTimeout(() => setErreur(null), 5000);
+                      }
+                    }
+                  }}
+                  className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                >
+                  Annuler la réservation
+                </button>
+              )}
+
+              {/* Les tuteurs peuvent annuler les réservations qui leur sont adressées (au moins 24h avant) */}
+              {utilisateurConnecte?.role === 'tuteur' && sessionSelectionnee.type === 'reservation' && (sessionSelectionnee.statut === 'en_attente' || sessionSelectionnee.statut === 'programmee') && sessionSelectionnee.reservationId && (
+                <button 
+                  onClick={async () => {
+                    if (window.confirm('Voulez-vous annuler cette réservation ? Cette action ne peut être effectuée qu\'au moins 24 heures avant la date prévue.')) {
+                      try {
+                        setErreur(null);
+                        await reservationsAPI.cancel(sessionSelectionnee.reservationId!);
+                        setModalDetails(false);
+                        await chargerSessions();
+                      } catch (error: any) {
+                        console.error('Erreur annulation:', error);
+                        const messageErreur = error?.response?.data?.message
+                          || error?.message
+                          || 'Erreur lors de l\'annulation';
+                        setErreur(messageErreur);
+                        setTimeout(() => setErreur(null), 5000);
+                      }
+                    }
+                  }}
+                  className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                >
+                  Annuler la réservation
+                </button>
+              )}
+
+              {/* Les admins peuvent annuler toutes les réservations (sans restriction de 24h) */}
+              {utilisateurConnecte?.role === 'admin' && sessionSelectionnee.type === 'reservation' && (sessionSelectionnee.statut === 'en_attente' || sessionSelectionnee.statut === 'programmee') && sessionSelectionnee.reservationId && (
+                <button 
+                  onClick={async () => {
+                    if (window.confirm('Voulez-vous annuler cette réservation en tant qu\'administrateur ?')) {
+                      try {
+                        setErreur(null);
+                        await reservationsAPI.cancel(sessionSelectionnee.reservationId!);
+                        setModalDetails(false);
+                        await chargerSessions();
+                      } catch (error: any) {
+                        console.error('Erreur annulation:', error);
+                        const messageErreur = error?.response?.data?.message
+                          || error?.message
+                          || 'Erreur lors de l\'annulation';
+                        setErreur(messageErreur);
+                        setTimeout(() => setErreur(null), 5000);
+                      }
+                    }
+                  }}
+                  className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                >
+                  Annuler la réservation (admin)
                 </button>
               )}
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal de paiement pour réservation */}
+      {modalPaiement && reservationAPayer && (
+        <ModalPaiementReservation
+          reservation={{
+            id: reservationAPayer.reservationId!,
+            titre: reservationAPayer.titre,
+            tuteur: reservationAPayer.tuteur,
+            prix: reservationAPayer.prix,
+            dateHeure: reservationAPayer.dateHeure
+          }}
+          onClose={() => {
+            setModalPaiement(false);
+            setReservationAPayer(null);
+          }}
+          onPaiementReussi={() => {
+            chargerSessions();
+          }}
+        />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Calendar, BookOpen, Users, MessageSquare, CreditCard, Settings, BarChart3, GraduationCap, Clock, Star, Smartphone } from 'lucide-react';
+import { Home, Calendar, BookOpen, Users, MessageSquare, CreditCard, Settings, BarChart3, GraduationCap, Clock, Star, Smartphone, CheckCircle } from 'lucide-react';
 import { utiliserAuthentification } from '../../contexts/ContexteAuthentification';
 
 interface BarreLateraleNavigationProps {
@@ -22,14 +22,12 @@ const BarreLateraleNavigation: React.FC<BarreLateraleNavigationProps> = ({
     { id: 'planning', nom: 'Planning', icone: Calendar },
     { id: 'mes-cours', nom: 'Mes Cours', icone: BookOpen },
     { id: 'eleves', nom: 'Mes Élèves', icone: Users },
+    { id: 'toutes-sessions', nom: 'Mes Sessions', icone: Calendar },
+    { id: 'reservations', nom: 'Réservations', icone: Clock },
     { id: 'messages', nom: 'Messages', icone: MessageSquare },
     { id: 'revenus', nom: 'Revenus', icone: CreditCard },
     { id: 'statistiques', nom: 'Statistiques', icone: BarChart3 },
-    { id: 'toutes-sessions', nom: 'Toutes les Sessions', icone: Calendar },
-    { id: 'niveaux-scolaires', nom: 'Niveaux Scolaires', icone: GraduationCap },
-    { id: 'reservations', nom: 'Réservations', icone: Clock },
-    { id: 'evaluations', nom: 'Évaluations', icone: Star },
-    { id: 'paiements-locaux', nom: 'Paiements Locaux', icone: Smartphone },
+    { id: 'evaluations', nom: 'Mes Évaluations', icone: Star },
     { id: 'parametres', nom: 'Paramètres', icone: Settings },
   ];
 
@@ -42,23 +40,21 @@ const BarreLateraleNavigation: React.FC<BarreLateraleNavigationProps> = ({
     { id: 'planning', nom: 'Planning', icone: Calendar },
     { id: 'messages', nom: 'Messages', icone: MessageSquare },
     { id: 'evaluations', nom: 'Mes Avis', icone: Star },
-    { id: 'abonnement', nom: 'Mon Abonnement', icone: CreditCard },
     { id: 'paiements-locaux', nom: 'Paiements', icone: Smartphone },
     { id: 'parametres', nom: 'Paramètres', icone: Settings },
   ];
 
   const elementsMenuAdmin = [
     { id: 'tableau-bord', nom: 'Tableau de Bord', icone: Home },
-    { id: 'planning', nom: 'Planning Global', icone: Calendar },
-    { id: 'mes-cours', nom: 'Gestion Cours', icone: BookOpen },
+    { id: 'validation-tuteurs', nom: 'Validation Tuteurs', icone: CheckCircle },
+    { id: 'toutes-sessions', nom: 'Toutes les Sessions', icone: Calendar },
     { id: 'eleves', nom: 'Utilisateurs', icone: Users },
-    { id: 'messages', nom: 'Messages', icone: MessageSquare },
+    { id: 'mes-cours', nom: 'Gestion Cours', icone: BookOpen },
+    { id: 'niveaux-scolaires', nom: 'Niveaux Scolaires', icone: GraduationCap },
     { id: 'revenus', nom: 'Finances', icone: CreditCard },
     { id: 'statistiques', nom: 'Analytics', icone: BarChart3 },
-    { id: 'toutes-sessions', nom: 'Toutes Sessions', icone: Calendar },
-    { id: 'niveaux-scolaires', nom: 'Niveaux Scolaires', icone: GraduationCap },
     { id: 'evaluations', nom: 'Tous les Avis', icone: Star },
-    { id: 'paiements-locaux', nom: 'Paiements Locaux', icone: Smartphone },
+    { id: 'paiements-locaux', nom: 'Paiements', icone: Smartphone },
     { id: 'parametres', nom: 'Paramètres', icone: Settings },
   ];
 
@@ -79,8 +75,8 @@ const BarreLateraleNavigation: React.FC<BarreLateraleNavigationProps> = ({
       <nav className={`
         fixed left-0 top-16 h-[calc(100vh-4rem)] bg-white border-r border-gray-200 z-50 
         transform transition-transform duration-300 ease-in-out
-        ${ouvert ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
-        w-64 md:relative md:top-0 md:h-full md:z-auto
+        ${ouvert ? 'translate-x-0' : '-translate-x-full'}
+        w-64 md:relative md:top-0 md:h-full md:z-auto md:translate-x-0
       `}>
         <div className="flex flex-col h-full">
           {/* Informations utilisateur */}

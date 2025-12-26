@@ -59,6 +59,29 @@ class Session extends Model
         return $this->hasMany(Ressource::class);
     }
 
+    public function paiements()
+    {
+        return $this->hasMany(Paiement::class, 'reference_id')->where('type_paiement', 'session');
+    }
+
+    public function paiementReussi()
+    {
+        return $this->paiements()
+            ->where('statut', 'reussie')
+            ->exists();
+    }
+
+    public function aPaiementReussi($userId = null)
+    {
+        $query = $this->paiements()->where('statut', 'reussie');
+        
+        if ($userId) {
+            $query->where('user_id', $userId);
+        }
+        
+        return $query->exists();
+    }
+
     // Scopes
     public function scopeAVenir($query)
     {
@@ -119,12 +142,29 @@ class Session extends Model
 
     public function marquerCommeTerminee()
     {
-        $this->update([
-            'statut' => 'terminee',
-            'date_heure_fin' => now()
-        ]);
+        // Ne marquer comme terminée que si la date de fin est passée
+        // et que la session n'est pas déjà terminée ou annulée
+        if (!in_array($this->statut, ['programmee', 'en_cours'])) {
+            return; // La session est déjà terminée ou annulée
+        }
 
-        // Mettre à jour les statistiques
-        $this->tuteur->mettreAJourStatistiques();
+        // Calculer la date de fin si elle n'est pas définie
+        $dateFin = $this->date_heure_fin;
+        if (!$dateFin && $this->date_heure_debut && $this->duree_minutes) {
+            $dateFin = $this->date_heure_debut->copy()->addMinutes($this->duree_minutes);
+        }
+
+        // Vérifier si la date de fin est passée
+        if ($dateFin && $dateFin <= Carbon::now()) {
+            $this->update([
+                'statut' => 'terminee',
+                'date_heure_fin' => $dateFin // S'assurer que date_heure_fin est définie
+            ]);
+
+            // Mettre à jour les statistiques
+            if ($this->tuteur) {
+                $this->tuteur->mettreAJourStatistiques();
+            }
+        }
     }
 }

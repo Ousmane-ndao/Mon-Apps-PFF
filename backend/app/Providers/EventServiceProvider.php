@@ -2,6 +2,12 @@
 
 namespace App\Providers;
 
+use App\Events\PaiementReussi;
+use App\Events\ReservationConfirmee;
+use App\Events\ReservationCreee;
+use App\Listeners\EnvoyerNotificationPaiementReussi;
+use App\Listeners\EnvoyerNotificationReservationConfirmee;
+use App\Listeners\EnvoyerNotificationReservationCreee;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
 use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
@@ -17,6 +23,15 @@ class EventServiceProvider extends ServiceProvider
     protected $listen = [
         Registered::class => [
             SendEmailVerificationNotification::class,
+        ],
+        ReservationCreee::class => [
+            EnvoyerNotificationReservationCreee::class,
+        ],
+        ReservationConfirmee::class => [
+            EnvoyerNotificationReservationConfirmee::class,
+        ],
+        PaiementReussi::class => [
+            EnvoyerNotificationPaiementReussi::class,
         ],
     ];
 

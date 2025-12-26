@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Session;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class TuteurController extends Controller
 {
@@ -20,18 +21,76 @@ class TuteurController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        // Log pour déboguer
+        $totalTuteurs = Tuteur::count();
+        $tuteursAvecUser = Tuteur::whereNotNull('user_id')->count();
+        $tuteursAvecUserActif = Tuteur::whereHas('user', function ($userQuery) {
+            $userQuery->where('actif', true);
+        })->count();
+        
+        Log::info('Tuteurs - Total: ' . $totalTuteurs . ', Avec user: ' . $tuteursAvecUser . ', Avec user actif: ' . $tuteursAvecUserActif);
+        
+        $user = auth()->user();
+        
         $query = Tuteur::with(['user', 'specialites'])
-                      ->actifs()
-                      ->verifies();
+                      ->whereHas('user', function ($userQuery) {
+                          // Vérifier que l'utilisateur User est actif
+                          $userQuery->where('actif', true);
+                      });
+        
+        // Pour les élèves, ne montrer que les tuteurs validés et approuvés
+        // Pour les admins et tuteurs, montrer tous les tuteurs (y compris en attente)
+        if ($user && $user->role === 'eleve') {
+            $query->where('statut_validation', 'approuve')
+                  ->where('verifie', true);
+        }
+        
+        // Masquer les documents sensibles dans la liste pour les élèves
+        // (ils seront masqués aussi dans show(), mais on peut aussi les masquer ici)
+        
+        // Filtrer par statut du tuteur si nécessaire (optionnel, car on vérifie déjà user.actif)
+        // ->actifs() peut être retiré si on veut afficher tous les tuteurs avec utilisateur actif
+        
+        // Filtrer par vérification si demandé
+        // Par défaut, afficher TOUS les tuteurs avec utilisateur actif (même non vérifiés)
+        // Les élèves peuvent voir tous les tuteurs actifs
+        // L'admin peut aussi utiliser le paramètre ?verifie=true pour filtrer
+        if ($request->has('verifie')) {
+            if ($request->verifie === 'true') {
+                $query->verifies();
+            }
+            // Si verifie=false, on n'applique pas le filtre (afficher tous)
+        }
+        // Sinon, par défaut, on affiche tous les tuteurs avec utilisateur actif
+        
+        // Log après filtres de base
+        $countApresFiltresBase = $query->count();
+        Log::info('Tuteurs après filtres de base (user actif): ' . $countApresFiltresBase);
 
-        // Filtres de recherche
-        if ($request->has('recherche')) {
+        // Filtres de recherche (full-text amélioré)
+        if ($request->has('recherche') && !empty($request->recherche)) {
             $recherche = $request->recherche;
-            $query->whereHas('user', function ($q) use ($recherche) {
-                $q->where('nom', 'like', "%{$recherche}%")
-                  ->orWhere('prenom', 'like', "%{$recherche}%");
-            })->orWhereHas('specialites', function ($q) use ($recherche) {
-                $q->where('nom', 'like', "%{$recherche}%");
+            $query->where(function ($q) use ($recherche) {
+                // Recherche dans les noms/prénoms des utilisateurs
+                $q->whereHas('user', function ($userQuery) use ($recherche) {
+                    $userQuery->where('nom', 'like', "%{$recherche}%")
+                              ->orWhere('prenom', 'like', "%{$recherche}%")
+                              ->orWhere('email', 'like', "%{$recherche}%");
+                })
+                // Recherche dans les spécialités
+                ->orWhereHas('specialites', function ($specQuery) use ($recherche) {
+                    $specQuery->where('nom', 'like', "%{$recherche}%");
+                })
+                // Recherche dans la présentation/description
+                ->orWhere('presentation', 'like', "%{$recherche}%")
+                ->orWhere('experience', 'like', "%{$recherche}%")
+                // Recherche dans la localisation
+                ->orWhere('localisation', 'like', "%{$recherche}%")
+                // Recherche dans les cours du tuteur
+                ->orWhereHas('cours', function ($coursQuery) use ($recherche) {
+                    $coursQuery->where('titre', 'like', "%{$recherche}%")
+                               ->orWhere('description', 'like', "%{$recherche}%");
+                });
             });
         }
 
@@ -57,11 +116,90 @@ class TuteurController extends Controller
             $query->where('evaluation_moyenne', '>=', $request->note_min);
         }
 
-        // Tri
-        $query->orderBy('evaluation_moyenne', 'desc')
-              ->orderBy('nombre_evaluations', 'desc');
+        // Filtrer par tuteur_id (pour trouver le tuteur d'un cours spécifique)
+        if ($request->has('tuteur_id')) {
+            $query->where('id', $request->tuteur_id);
+        }
 
-        $tuteurs = $query->paginate(12);
+        // Filtrer par cours_id (trouver le tuteur qui a créé ce cours)
+        if ($request->has('cours_id')) {
+            $query->whereHas('cours', function ($q) use ($request) {
+                $q->where('id', $request->cours_id);
+            });
+        }
+
+        // Tri
+        $tri = $request->get('tri', 'note'); // Par défaut: tri par note
+        $ordre = $request->get('ordre', 'desc'); // Par défaut: décroissant
+        
+        switch ($tri) {
+            case 'prix_croissant':
+                $query->orderBy('tarif_horaire_min', 'asc');
+                break;
+            case 'prix_decroissant':
+                $query->orderBy('tarif_horaire_max', 'desc');
+                break;
+            case 'note':
+                $query->orderBy('evaluation_moyenne', $ordre)
+                      ->orderBy('nombre_evaluations', 'desc');
+                break;
+            case 'evaluations':
+                $query->orderBy('nombre_evaluations', $ordre)
+                      ->orderBy('evaluation_moyenne', 'desc');
+                break;
+            case 'nom':
+                $query->join('users', 'tuteurs.user_id', '=', 'users.id')
+                      ->orderBy('users.nom', $ordre)
+                      ->orderBy('users.prenom', $ordre)
+                      ->select('tuteurs.*');
+                break;
+            default:
+                $query->orderBy('evaluation_moyenne', 'desc')
+                      ->orderBy('nombre_evaluations', 'desc');
+        }
+
+        // Filtre par localisation (recherche partielle)
+        if ($request->has('localisation')) {
+            $query->where('localisation', 'like', "%{$request->localisation}%");
+        }
+
+        // Filtre par langue
+        if ($request->has('langue')) {
+            $query->whereJsonContains('langues_enseignees', $request->langue);
+        }
+
+        // Augmenter la limite de pagination pour permettre de voir plus de tuteurs
+        $perPage = $request->get('per_page', 100); // Par défaut 100 tuteurs par page (augmenté)
+        $perPage = min($perPage, 200); // Limiter à 200 maximum pour éviter les surcharges
+        
+        // Log avant pagination
+        $countAvantPagination = $query->count();
+        Log::info('Tuteurs avant pagination: ' . $countAvantPagination);
+        
+        $tuteurs = $query->paginate($perPage);
+        
+        // Log après pagination
+        Log::info('Tuteurs après pagination - Total: ' . $tuteurs->total() . ', Par page: ' . $tuteurs->perPage() . ', Page actuelle: ' . $tuteurs->currentPage() . ', Dernière page: ' . $tuteurs->lastPage());
+
+        // Pour les élèves, masquer les documents sensibles dans la liste
+        if ($user && $user->role === 'eleve') {
+            $tuteurs->getCollection()->transform(function ($tuteur) {
+                $tuteur->makeHidden([
+                    'cv_url',
+                    'cv_nom_fichier',
+                    'piece_identite_url',
+                    'piece_identite_nom_fichier',
+                    'numero_cni',
+                    'date_naissance',
+                    'adresse',
+                    'code_postal',
+                    'statut_validation',
+                    'commentaire_validation',
+                    'date_validation'
+                ]);
+                return $tuteur;
+            });
+        }
 
         return response()->json([
             'success' => true,
@@ -74,6 +212,8 @@ class TuteurController extends Controller
      */
     public function show(Tuteur $tuteur): JsonResponse
     {
+        $user = auth()->user();
+        
         $tuteur->load([
             'user',
             'specialites',
@@ -85,6 +225,24 @@ class TuteurController extends Controller
             }
             // 'disponibilites' - Relation non implémentée, retirée pour éviter l'erreur
         ]);
+
+        // Pour les élèves, masquer les documents sensibles (CV, pièce d'identité)
+        // Seuls les admins et le tuteur lui-même peuvent voir ces documents
+        if ($user && $user->role === 'eleve') {
+            $tuteur->makeHidden([
+                'cv_url',
+                'cv_nom_fichier',
+                'piece_identite_url',
+                'piece_identite_nom_fichier',
+                'numero_cni',
+                'date_naissance',
+                'adresse',
+                'code_postal',
+                'statut_validation',
+                'commentaire_validation',
+                'date_validation'
+            ]);
+        }
 
         return response()->json([
             'success' => true,
@@ -106,31 +264,51 @@ class TuteurController extends Controller
             ], 403);
         }
 
+        // Charger la relation tuteur
+        $user->load('tuteur');
         $tuteur = $user->tuteur;
         
-        // Récupérer les élèves uniques avec leurs statistiques
-        $elevesIds = $tuteur->sessions()->distinct('eleve_id')->pluck('eleve_id');
+        if (!$tuteur) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Profil tuteur non trouvé'
+            ], 404);
+        }
         
-        $eleves = User::whereIn('id', $elevesIds)
-                     ->with(['eleve'])
-                     ->get()
-                     ->map(function ($eleveUser) use ($tuteur) {
-                         $sessions = $tuteur->sessions()->where('eleve_id', $eleveUser->eleve->id);
-                         
-                         return [
-                             'id' => $eleveUser->id,
-                             'nom' => $eleveUser->nom,
-                             'prenom' => $eleveUser->prenom,
-                             'email' => $eleveUser->email,
-                             'niveau' => $eleveUser->eleve->niveau_etudes,
-                             'avatar' => $eleveUser->avatar_url,
-                             'date_inscription' => $eleveUser->created_at,
-                             'sessions_total' => $sessions->count(),
-                             'derniere_session' => $sessions->latest('date_heure_debut')->first()?->date_heure_debut,
-                             'progression' => $this->calculerProgression($eleveUser->eleve, $tuteur),
-                             'statut' => $eleveUser->actif ? 'actif' : 'inactif',
-                         ];
-                     });
+        // Récupérer les élèves uniques avec leurs statistiques
+        // eleve_id dans sessions fait référence au profil Eleve, pas à l'utilisateur User
+        $elevesProfilsIds = $tuteur->sessions()->distinct('eleve_id')->pluck('eleve_id')->filter();
+        
+        // Récupérer les profils élèves avec leurs utilisateurs
+        $elevesProfils = \App\Models\Eleve::whereIn('id', $elevesProfilsIds)
+                                          ->with('user')
+                                          ->get();
+        
+        $eleves = $elevesProfils->map(function ($eleveProfil) use ($tuteur) {
+            // Vérifier que l'utilisateur existe
+            if (!$eleveProfil->user) {
+                return null;
+            }
+            
+            $user = $eleveProfil->user;
+            $sessions = $tuteur->sessions()->where('eleve_id', $eleveProfil->id);
+            
+            return [
+                'id' => $eleveProfil->id, // ID du profil Eleve (utilisé pour créer des sessions)
+                'user_id' => $user->id, // ID de l'utilisateur (pour référence)
+                'nom' => $user->nom,
+                'prenom' => $user->prenom,
+                'email' => $user->email,
+                'niveau' => $eleveProfil->niveau_etudes ?? 'Non défini',
+                'avatar' => $user->avatar_url,
+                'date_inscription' => $user->created_at,
+                'sessions_total' => $sessions->count(),
+                'derniere_session' => $sessions->latest('date_heure_debut')->first()?->date_heure_debut,
+                'progression' => $this->calculerProgression($eleveProfil, $tuteur),
+                'statut' => $user->actif ? 'actif' : 'inactif',
+            ];
+        })
+        ->filter(); // Retirer les valeurs null
 
         return response()->json([
             'success' => true,

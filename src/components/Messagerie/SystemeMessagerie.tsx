@@ -36,6 +36,12 @@ const SystemeMessagerie: React.FC = () => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [conversationPreselection, setConversationPreselection] = useState<{
+    id: string;
+    nom?: string;
+    role?: 'tuteur' | 'eleve';
+    avatar?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     chargerConversations();
@@ -46,6 +52,76 @@ const SystemeMessagerie: React.FC = () => {
       chargerMessages(conversationActive);
     }
   }, [conversationActive]);
+
+  useEffect(() => {
+    const conversationStockee = sessionStorage.getItem('openConversationWith');
+    if (conversationStockee) {
+      try {
+        const donnees = JSON.parse(conversationStockee);
+        const id = (donnees?.id ?? conversationStockee)?.toString();
+        if (id) {
+          setConversationPreselection({
+            id,
+            nom: donnees?.nom,
+            role: donnees?.role,
+            avatar: donnees?.avatar ?? null,
+          });
+        }
+      } catch (error) {
+        const id = conversationStockee.toString();
+        if (id) {
+          setConversationPreselection({
+            id,
+          });
+        }
+      } finally {
+        sessionStorage.removeItem('openConversationWith');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!conversationPreselection) {
+      return;
+    }
+
+    const targetId = conversationPreselection.id?.toString();
+    if (!targetId) {
+      setConversationPreselection(null);
+      return;
+    }
+
+    const conversationExistante = conversations.find(conv => conv.participantId === targetId);
+    if (conversationExistante) {
+      setConversationActive(targetId);
+      setConversationPreselection(null);
+      return;
+    }
+
+    if (!chargement) {
+      setConversations(prev => {
+        if (prev.some(conv => conv.participantId === targetId)) {
+          return prev;
+        }
+
+        const nouveauContact: Conversation = {
+          id: targetId,
+          participantId: targetId,
+          participantNom: conversationPreselection.nom || 'Nouveau contact',
+          participantRole: conversationPreselection.role || (utilisateurConnecte?.role === 'eleve' ? 'tuteur' : 'eleve'),
+          participantAvatar: conversationPreselection.avatar || undefined,
+          messagesNonLus: 0,
+          enLigne: false,
+          messages: [],
+        };
+
+        return [nouveauContact, ...prev];
+      });
+
+      setConversationActive(targetId);
+      setConversationPreselection(null);
+    }
+  }, [conversationPreselection, conversations, chargement, utilisateurConnecte?.role]);
 
   const chargerConversations = async () => {
     try {
@@ -105,6 +181,16 @@ const SystemeMessagerie: React.FC = () => {
         return conv;
       }));
     } catch (error: any) {
+      if (error?.response?.status === 404) {
+        setConversations(prevConversations => prevConversations.map(conv => {
+          if (conv.id === participantId) {
+            return { ...conv, messages: [], messagesNonLus: 0 };
+          }
+          return conv;
+        }));
+        return;
+      }
+
       console.error('Erreur lors du chargement des messages:', error);
       setErreur(error.message || 'Erreur lors du chargement des messages');
     }

@@ -1,66 +1,330 @@
-import React, { useState } from 'react';
-import { BarChart3, TrendingUp, Users, Clock, Star, Calendar, Target, Award } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { BarChart3, TrendingUp, Users, Clock, Star, Calendar, Target, Award, Loader2 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } from 'recharts';
 import { utiliserAuthentification } from '../../contexts/ContexteAuthentification';
+import { sessionsAPI, evaluationsAPI, adminAPI } from '../../lib/api';
+import { format, startOfMonth, endOfMonth, subMonths, eachMonthOfInterval } from 'date-fns';
+import { fr } from 'date-fns/locale';
 
 const TableauBordAnalytique: React.FC = () => {
   const { utilisateurConnecte } = utiliserAuthentification();
   const [periodeSelectionnee, setPeriodeSelectionnee] = useState('mois');
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState<string | null>(null);
 
-  // Données simulées pour tuteur
-  const statistiquesTuteur = {
-    sessionsTotal: 156,
-    heuresEnseignees: 234,
-    elevesUniques: 28,
-    evaluationMoyenne: 4.8,
-    tauxCompletion: 94,
-    revenusMoyenSession: 7500,
-    croissanceEleves: 15.3,
-    satisfactionEleves: 96
-  };
-
-  // Données simulées pour élève
-  const statistiquesEleve = {
-    sessionsTotal: 45,
-    heuresApprentissage: 67.5,
-    matieresSuivies: 4,
-    progressionMoyenne: 78,
-    objectifsAtteints: 12,
-    evaluationMoyenneDonnee: 4.6,
-    tempsEtudeMoyen: 2.5,
-    ameliorationNotes: 23
-  };
-
-  const [donneesGraphiques] = useState({
-    performanceParMois: [
-      { mois: 'Sep', sessions: 12, satisfaction: 4.6, revenus: 90000 },
-      { mois: 'Oct', sessions: 15, satisfaction: 4.7, revenus: 112500 },
-      { mois: 'Nov', sessions: 18, satisfaction: 4.8, revenus: 135000 },
-      { mois: 'Déc', sessions: 22, satisfaction: 4.9, revenus: 165000 },
-      { mois: 'Jan', sessions: 25, satisfaction: 4.8, revenus: 187500 }
-    ],
-    repartitionMatieres: [
-      { nom: 'Mathématiques', sessions: 45, couleur: '#3B82F6' },
-      { nom: 'Physique', sessions: 32, couleur: '#8B5CF6' },
-      { nom: 'Chimie', sessions: 28, couleur: '#10B981' },
-      { nom: 'Français', sessions: 25, couleur: '#F59E0B' },
-      { nom: 'Anglais', sessions: 18, couleur: '#EF4444' }
-    ],
-    competencesTuteur: [
-      { competence: 'Pédagogie', note: 4.8 },
-      { competence: 'Clarté', note: 4.7 },
-      { competence: 'Patience', note: 4.9 },
-      { competence: 'Ponctualité', note: 4.6 },
-      { competence: 'Préparation', note: 4.8 },
-      { competence: 'Interaction', note: 4.7 }
-    ],
-    progressionEleve: [
-      { matiere: 'Mathématiques', debut: 65, actuel: 82 },
-      { matiere: 'Physique', debut: 58, actuel: 75 },
-      { matiere: 'Chimie', debut: 70, actuel: 85 },
-      { matiere: 'Français', debut: 72, actuel: 88 }
-    ]
+  // États pour les statistiques réelles
+  const [statistiquesTuteur, setStatistiquesTuteur] = useState({
+    sessionsTotal: 0,
+    heuresEnseignees: 0,
+    elevesUniques: 0,
+    evaluationMoyenne: 0,
+    tauxCompletion: 0,
+    revenusMoyenSession: 0,
+    croissanceEleves: 0,
+    satisfactionEleves: 0
   });
+
+  const [statistiquesEleve, setStatistiquesEleve] = useState({
+    sessionsTotal: 0,
+    heuresApprentissage: 0,
+    matieresSuivies: 0,
+    progressionMoyenne: 0,
+    objectifsAtteints: 0,
+    evaluationMoyenneDonnee: 0,
+    tempsEtudeMoyen: 0,
+    ameliorationNotes: 0
+  });
+
+  const [donneesGraphiques, setDonneesGraphiques] = useState({
+    performanceParMois: [],
+    repartitionMatieres: [],
+    competencesTuteur: [],
+    progressionEleve: []
+  });
+
+  // Charger les données au montage et quand la période change
+  useEffect(() => {
+    chargerDonnees();
+  }, [periodeSelectionnee, utilisateurConnecte]);
+
+  const chargerDonnees = async () => {
+    try {
+      setChargement(true);
+      setErreur(null);
+
+      // Charger les sessions
+      const responseSessions = await sessionsAPI.list({});
+      const sessionsRecues = responseSessions.sessions?.data || responseSessions.sessions || [];
+
+      // Charger les évaluations
+      const responseEvaluations = await evaluationsAPI.list({});
+      const evaluationsRecues = responseEvaluations.evaluations?.data || responseEvaluations.evaluations || [];
+
+      // Filtrer selon la période
+      const dateDebut = obtenirDateDebutPeriode(periodeSelectionnee);
+      const sessionsFiltrees = sessionsRecues.filter((s: any) => {
+        const dateSession = new Date(s.date_heure_debut || s.created_at);
+        return dateSession >= dateDebut;
+      });
+
+      if (utilisateurConnecte?.role === 'tuteur') {
+        calculerStatistiquesTuteur(sessionsFiltrees, evaluationsRecues);
+        calculerGraphiquesTuteur(sessionsFiltrees, evaluationsRecues);
+      } else if (utilisateurConnecte?.role === 'eleve') {
+        calculerStatistiquesEleve(sessionsFiltrees, evaluationsRecues);
+        calculerGraphiquesEleve(sessionsFiltrees, evaluationsRecues);
+      } else if (utilisateurConnecte?.role === 'admin') {
+        // Pour admin, charger depuis l'API admin
+        const responseAdmin = await adminAPI.statistics({ periode: periodeSelectionnee });
+        if (responseAdmin.success) {
+          setStatistiquesTuteur({
+            sessionsTotal: responseAdmin.statistiques?.sessions_total || 0,
+            heuresEnseignees: responseAdmin.statistiques?.heures_total || 0,
+            elevesUniques: responseAdmin.statistiques?.eleves_uniques || 0,
+            evaluationMoyenne: responseAdmin.statistiques?.evaluation_moyenne || 0,
+            tauxCompletion: responseAdmin.statistiques?.taux_completion || 0,
+            revenusMoyenSession: responseAdmin.statistiques?.revenus_moyen || 0,
+            croissanceEleves: responseAdmin.statistiques?.croissance || 0,
+            satisfactionEleves: responseAdmin.statistiques?.satisfaction || 0
+          });
+        }
+      }
+    } catch (error: any) {
+      console.error('Erreur lors du chargement des statistiques:', error);
+      setErreur('Erreur lors du chargement des statistiques');
+    } finally {
+      setChargement(false);
+    }
+  };
+
+  const obtenirDateDebutPeriode = (periode: string): Date => {
+    const maintenant = new Date();
+    switch (periode) {
+      case 'semaine':
+        return new Date(maintenant.getTime() - 7 * 24 * 60 * 60 * 1000);
+      case 'mois':
+        return startOfMonth(maintenant);
+      case 'trimestre':
+        return subMonths(maintenant, 3);
+      case 'annee':
+        return subMonths(maintenant, 12);
+      default:
+        return startOfMonth(maintenant);
+    }
+  };
+
+  const calculerStatistiquesTuteur = (sessions: any[], evaluations: any[]) => {
+    const sessionsTerminees = sessions.filter((s: any) => s.statut === 'terminee');
+    const elevesUniques = new Set(sessionsTerminees.map((s: any) => s.eleve_id)).size;
+    
+    const heuresEnseignees = sessionsTerminees.reduce((total, s: any) => {
+      return total + (s.duree_minutes || 60) / 60;
+    }, 0);
+
+    const evaluationsTuteur = evaluations.filter((e: any) => 
+      sessionsTerminees.some((s: any) => s.id === e.session_id)
+    );
+
+    const evaluationMoyenne = evaluationsTuteur.length > 0
+      ? evaluationsTuteur.reduce((sum: number, e: any) => sum + (parseFloat(e.note_globale) || 0), 0) / evaluationsTuteur.length / 2 // Convertir de /10 à /5
+      : 0;
+
+    const tauxCompletion = sessions.length > 0
+      ? Math.round((sessionsTerminees.length / sessions.length) * 100)
+      : 0;
+
+    const revenusTotal = sessionsTerminees.reduce((sum: number, s: any) => sum + (parseFloat(s.prix) || 0), 0);
+    const revenusMoyenSession = sessionsTerminees.length > 0
+      ? Math.round(revenusTotal / sessionsTerminees.length)
+      : 0;
+
+    const satisfactionEleves = evaluationMoyenne > 0
+      ? Math.round((evaluationMoyenne / 5) * 100)
+      : 0;
+
+    setStatistiquesTuteur({
+      sessionsTotal: sessionsTerminees.length,
+      heuresEnseignees: Math.round(heuresEnseignees * 10) / 10,
+      elevesUniques,
+      evaluationMoyenne: Math.round(evaluationMoyenne * 10) / 10,
+      tauxCompletion,
+      revenusMoyenSession,
+      croissanceEleves: 0, // À calculer avec données historiques
+      satisfactionEleves
+    });
+  };
+
+  const calculerStatistiquesEleve = (sessions: any[], evaluations: any[]) => {
+    const sessionsTerminees = sessions.filter((s: any) => s.statut === 'terminee');
+    
+    const heuresApprentissage = sessionsTerminees.reduce((total, s: any) => {
+      return total + (s.duree_minutes || 60) / 60;
+    }, 0);
+
+    const matieresUniques = new Set(
+      sessionsTerminees.map((s: any) => s.cours?.matiere?.nom || 'Autre').filter(Boolean)
+    ).size;
+
+    const evaluationsEleve = evaluations.filter((e: any) =>
+      sessionsTerminees.some((s: any) => s.id === e.session_id)
+    );
+
+    const evaluationMoyenneDonnee = evaluationsEleve.length > 0
+      ? evaluationsEleve.reduce((sum: number, e: any) => sum + (parseFloat(e.note_globale) || 0), 0) / evaluationsEleve.length / 2
+      : 0;
+
+    const tempsEtudeMoyen = sessionsTerminees.length > 0
+      ? Math.round((heuresApprentissage / sessionsTerminees.length) * 10) / 10
+      : 0;
+
+    setStatistiquesEleve({
+      sessionsTotal: sessionsTerminees.length,
+      heuresApprentissage: Math.round(heuresApprentissage * 10) / 10,
+      matieresSuivies: matieresUniques,
+      progressionMoyenne: 0, // À calculer avec données historiques
+      objectifsAtteints: 0, // À implémenter avec système d'objectifs
+      evaluationMoyenneDonnee: Math.round(evaluationMoyenneDonnee * 10) / 10,
+      tempsEtudeMoyen,
+      ameliorationNotes: 0 // À calculer avec données historiques
+    });
+  };
+
+  const calculerGraphiquesTuteur = (sessions: any[], evaluations: any[]) => {
+    // Calculer les données par mois
+    const maintenant = new Date();
+    const sixDerniersMois = eachMonthOfInterval({
+      start: subMonths(maintenant, 5),
+      end: maintenant
+    });
+
+    const performanceParMois = sixDerniersMois.map(mois => {
+      const sessionsMois = sessions.filter((s: any) => {
+        const dateSession = new Date(s.date_heure_debut || s.created_at);
+        return dateSession.getMonth() === mois.getMonth() && 
+               dateSession.getFullYear() === mois.getFullYear();
+      });
+
+      const sessionsTermineesMois = sessionsMois.filter((s: any) => s.statut === 'terminee');
+      const evaluationsMois = evaluations.filter((e: any) =>
+        sessionsTermineesMois.some((s: any) => s.id === e.session_id)
+      );
+
+      const satisfactionMois = evaluationsMois.length > 0
+        ? evaluationsMois.reduce((sum: number, e: any) => sum + (parseFloat(e.note_globale) || 0), 0) / evaluationsMois.length / 2
+        : 0;
+
+      const revenusMois = sessionsTermineesMois.reduce((sum: number, s: any) => sum + (parseFloat(s.prix) || 0), 0);
+
+      return {
+        mois: format(mois, 'MMM', { locale: fr }),
+        sessions: sessionsTermineesMois.length,
+        satisfaction: Math.round(satisfactionMois * 10) / 10,
+        revenus: Math.round(revenusMois)
+      };
+    });
+
+    // Répartition par matières
+    const repartitionMatieres: { [key: string]: number } = {};
+    sessions.forEach((s: any) => {
+      const matiere = s.cours?.matiere?.nom || 'Autre';
+      repartitionMatieres[matiere] = (repartitionMatieres[matiere] || 0) + 1;
+    });
+
+    const repartitionMatieresArray = Object.entries(repartitionMatieres)
+      .map(([nom, sessions]) => ({
+        nom,
+        sessions: sessions as number,
+        couleur: obtenirCouleurMatiere(nom)
+      }))
+      .sort((a, b) => b.sessions - a.sessions)
+      .slice(0, 5);
+
+    // Compétences du tuteur
+    const competencesTuteur = [
+      { competence: 'Pédagogie', note: calculerNoteCompetence(evaluations, 'critere_pedagogie') },
+      { competence: 'Clarté', note: calculerNoteCompetence(evaluations, 'critere_clarte') },
+      { competence: 'Patience', note: calculerNoteCompetence(evaluations, 'critere_patience') },
+      { competence: 'Ponctualité', note: calculerNoteCompetence(evaluations, 'critere_ponctualite') },
+      { competence: 'Préparation', note: 0 }, // Non disponible dans les évaluations actuelles
+      { competence: 'Interaction', note: 0 } // Non disponible dans les évaluations actuelles
+    ];
+
+    setDonneesGraphiques({
+      performanceParMois,
+      repartitionMatieres: repartitionMatieresArray,
+      competencesTuteur,
+      progressionEleve: []
+    });
+  };
+
+  const calculerGraphiquesEleve = (sessions: any[], evaluations: any[]) => {
+    // Calculer les données par mois
+    const maintenant = new Date();
+    const sixDerniersMois = eachMonthOfInterval({
+      start: subMonths(maintenant, 5),
+      end: maintenant
+    });
+
+    const performanceParMois = sixDerniersMois.map(mois => {
+      const sessionsMois = sessions.filter((s: any) => {
+        const dateSession = new Date(s.date_heure_debut || s.created_at);
+        return dateSession.getMonth() === mois.getMonth() && 
+               dateSession.getFullYear() === mois.getFullYear();
+      });
+
+      return {
+        mois: format(mois, 'MMM', { locale: fr }),
+        sessions: sessionsMois.length,
+        satisfaction: 0 // Non disponible pour les élèves
+      };
+    });
+
+    // Répartition par matières
+    const repartitionMatieres: { [key: string]: number } = {};
+    sessions.forEach((s: any) => {
+      const matiere = s.cours?.matiere?.nom || 'Autre';
+      repartitionMatieres[matiere] = (repartitionMatieres[matiere] || 0) + 1;
+    });
+
+    const repartitionMatieresArray = Object.entries(repartitionMatieres)
+      .map(([nom, sessions]) => ({
+        nom,
+        sessions: sessions as number,
+        couleur: obtenirCouleurMatiere(nom)
+      }))
+      .sort((a, b) => b.sessions - a.sessions)
+      .slice(0, 5);
+
+    setDonneesGraphiques({
+      performanceParMois,
+      repartitionMatieres: repartitionMatieresArray,
+      competencesTuteur: [],
+      progressionEleve: [] // À implémenter avec données historiques
+    });
+  };
+
+  const calculerNoteCompetence = (evaluations: any[], critere: string): number => {
+    const evaluationsAvecCritere = evaluations.filter((e: any) => e[critere]);
+    if (evaluationsAvecCritere.length === 0) return 0;
+    
+    const moyenne = evaluationsAvecCritere.reduce((sum: number, e: any) => {
+      return sum + (parseInt(e[critere]) || 0);
+    }, 0) / evaluationsAvecCritere.length;
+
+    return Math.round(moyenne * 10) / 10;
+  };
+
+  const obtenirCouleurMatiere = (matiere: string): string => {
+    const couleurs: { [key: string]: string } = {
+      'Mathématiques': '#3B82F6',
+      'Physique': '#8B5CF6',
+      'Chimie': '#10B981',
+      'Français': '#F59E0B',
+      'Anglais': '#EF4444',
+      'Autre': '#6B7280'
+    };
+    return couleurs[matiere] || couleurs['Autre'];
+  };
 
   const CarteStatistique = ({ titre, valeur, icone: Icone, couleur, changement, unite = '', description }: any) => (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow">
@@ -96,6 +360,31 @@ const TableauBordAnalytique: React.FC = () => {
     </div>
   );
 
+  if (chargement) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+          <div className="flex items-center justify-center py-12">
+            <div className="flex flex-col items-center space-y-4">
+              <Loader2 className="animate-spin text-purple-600" size={48} />
+              <p className="text-gray-600">Chargement des statistiques...</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (erreur) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-red-50 border border-red-200 rounded-lg p-6">
+          <p className="text-red-800">{erreur}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* En-tête */}
@@ -118,6 +407,7 @@ const TableauBordAnalytique: React.FC = () => {
             value={periodeSelectionnee}
             onChange={(e) => setPeriodeSelectionnee(e.target.value)}
             className="border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+            disabled={chargement}
           >
             <option value="semaine">Cette semaine</option>
             <option value="mois">Ce mois</option>
@@ -210,7 +500,7 @@ const TableauBordAnalytique: React.FC = () => {
             {utilisateurConnecte?.role === 'tuteur' ? 'Performance par Mois' : 'Progression par Mois'}
           </h3>
           <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={donneesGraphiques.performanceParMois}>
+            <LineChart data={donneesGraphiques.performanceParMois.length > 0 ? donneesGraphiques.performanceParMois : [{ mois: 'Aucune donnée', sessions: 0, satisfaction: 0 }]}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="mois" />
               <YAxis />
@@ -239,7 +529,7 @@ const TableauBordAnalytique: React.FC = () => {
             Répartition par Matières
           </h3>
           <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={donneesGraphiques.repartitionMatieres}>
+            <BarChart data={donneesGraphiques.repartitionMatieres.length > 0 ? donneesGraphiques.repartitionMatieres : [{ nom: 'Aucune donnée', sessions: 0 }]}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="nom" />
               <YAxis />
@@ -258,7 +548,7 @@ const TableauBordAnalytique: React.FC = () => {
               Évaluation des Compétences
             </h3>
             <ResponsiveContainer width="100%" height={300}>
-              <RadarChart data={donneesGraphiques.competencesTuteur}>
+              <RadarChart data={donneesGraphiques.competencesTuteur.length > 0 ? donneesGraphiques.competencesTuteur : [{ competence: 'Aucune donnée', note: 0 }]}>
                 <PolarGrid />
                 <PolarAngleAxis dataKey="competence" />
                 <PolarRadiusAxis angle={90} domain={[0, 5]} />

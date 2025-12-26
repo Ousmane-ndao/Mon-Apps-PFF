@@ -24,6 +24,25 @@ class Tuteur extends Model
         'revenus_total',
         'statut',
         'verifie',
+        // Informations personnelles détaillées
+        'date_naissance',
+        'adresse',
+        'ville',
+        'pays',
+        'code_postal',
+        'numero_cni',
+        'profession',
+        'formation_academique',
+        'competences_techniques',
+        // Fichiers
+        'cv_url',
+        'cv_nom_fichier',
+        'piece_identite_url',
+        'piece_identite_nom_fichier',
+        // Statut de validation
+        'statut_validation',
+        'commentaire_validation',
+        'date_validation',
     ];
 
     protected $casts = [
@@ -35,6 +54,8 @@ class Tuteur extends Model
         'evaluation_moyenne' => 'decimal:2',
         'revenus_total' => 'decimal:2',
         'verifie' => 'boolean',
+        'date_naissance' => 'date',
+        'date_validation' => 'datetime',
     ];
 
     // Relations
@@ -60,11 +81,10 @@ class Tuteur extends Model
                     ->withTimestamps();
     }
 
-    // Relation non implémentée - le modèle Disponibilite n'existe pas encore
-    // public function disponibilites()
-    // {
-    //     return $this->hasMany(Disponibilite::class);
-    // }
+    public function disponibilites()
+    {
+        return $this->hasMany(Disponibilite::class);
+    }
 
     // Scopes
     public function scopeActifs($query)

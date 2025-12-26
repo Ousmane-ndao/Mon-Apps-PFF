@@ -21,7 +21,14 @@ class CoursController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $user = auth()->user();
         $query = Cours::with(['tuteur.user', 'matiere', 'niveauxScolaires']);
+
+        // Pour les tuteurs : filtrer par défaut leurs propres cours
+        // Pour les élèves/admins : voir tous les cours (filtrés par statut)
+        if ($user->role === 'tuteur' && $user->tuteur) {
+            $query->where('tuteur_id', $user->tuteur->id);
+        }
 
         // Filtres
         if ($request->has('matiere_id')) {
@@ -36,11 +43,16 @@ class CoursController extends Controller
             $query->where('tuteur_id', $request->tuteur_id);
         }
 
+        // Filtre par statut
+        // Pour les tuteurs : si pas de statut fourni, retourner tous leurs cours (brouillon + publié + archivé)
+        // Pour les autres : par défaut, seulement les cours publiés
         if ($request->has('statut')) {
             $query->where('statut', $request->statut);
-        } else {
+        } elseif ($user->role !== 'tuteur') {
+            // Pour les non-tuteurs, par défaut seulement les cours publiés
             $query->publies();
         }
+        // Si tuteur et pas de statut fourni, on ne filtre pas par statut (retourne tous les cours du tuteur)
 
         // Recherche
         if ($request->has('recherche')) {
@@ -72,11 +84,21 @@ class CoursController extends Controller
         try {
             $user = auth()->user();
 
-            if ($user->role !== 'tuteur' && $user->role !== 'admin') {
+            // Seuls les tuteurs peuvent créer des cours
+            // L'admin peut gérer (modifier/supprimer) les cours mais pas les créer
+            if ($user->role !== 'tuteur') {
                 return response()->json([
                     'success' => false,
                     'message' => 'Seuls les tuteurs peuvent créer des cours'
                 ], 403);
+            }
+
+            // Vérifier que le tuteur existe
+            if (!$user->tuteur) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Profil tuteur non trouvé'
+                ], 404);
             }
 
             $cours = Cours::create([

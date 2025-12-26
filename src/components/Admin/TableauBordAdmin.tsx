@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Users, BookOpen, DollarSign, TrendingUp, AlertTriangle, CheckCircle, XCircle, Eye } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Users, BookOpen, DollarSign, TrendingUp, AlertTriangle, CheckCircle, XCircle, Eye, Loader2 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell } from 'recharts';
+import { adminAPI } from '../../lib/api';
 
 interface TableauBordAdminProps {
   onNavigation?: (onglet: string) => void;
@@ -15,48 +16,106 @@ const TableauBordAdmin: React.FC<TableauBordAdminProps> = ({ onNavigation }) => 
     }
   };
 
-  const [statistiques] = useState({
-    utilisateursTotal: 1247,
-    tuteursActifs: 89,
-    elevesActifs: 1158,
-    sessionsTotal: 3456,
-    revenusMois: 2450000,
-    croissanceUtilisateurs: 12.5,
-    tauxSatisfaction: 4.7
+  const [statistiques, setStatistiques] = useState({
+    utilisateursTotal: 0,
+    tuteursActifs: 0,
+    elevesActifs: 0,
+    sessionsTotal: 0,
+    revenusMois: 0,
+    croissanceUtilisateurs: 0,
+    tauxSatisfaction: 0
   });
 
-  const [donneesGraphiques] = useState({
-    inscriptionsParMois: [
-      { mois: 'Jan', tuteurs: 12, eleves: 45 },
-      { mois: 'Fév', tuteurs: 18, eleves: 67 },
-      { mois: 'Mar', tuteurs: 15, eleves: 89 },
-      { mois: 'Avr', tuteurs: 22, eleves: 123 },
-      { mois: 'Mai', tuteurs: 28, eleves: 156 },
-      { mois: 'Juin', tuteurs: 35, eleves: 189 }
-    ],
-    repartitionMatieres: [
-      { nom: 'Mathématiques', valeur: 35, couleur: '#3B82F6' },
-      { nom: 'Physique', valeur: 25, couleur: '#8B5CF6' },
-      { nom: 'Français', valeur: 20, couleur: '#DC2626' },
-      { nom: 'Anglais', valeur: 12, couleur: '#7C3AED' },
-      { nom: 'Autres', valeur: 8, couleur: '#6B7280' }
-    ],
-    revenusParMois: [
-      { mois: 'Jan', revenus: 1200000 },
-      { mois: 'Fév', revenus: 1450000 },
-      { mois: 'Mar', revenus: 1680000 },
-      { mois: 'Avr', revenus: 1920000 },
-      { mois: 'Mai', revenus: 2150000 },
-      { mois: 'Juin', revenus: 2450000 }
-    ]
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  const [donneesGraphiques, setDonneesGraphiques] = useState({
+    inscriptionsParMois: [] as any[],
+    repartitionMatieres: [] as any[],
+    revenusParMois: [] as any[]
   });
 
-  const [utilisateursRecents] = useState([
-    { id: 1, nom: 'Aminata Diop', role: 'tuteur', statut: 'actif', dateInscription: '2024-01-15' },
-    { id: 2, nom: 'Moussa Kane', role: 'eleve', statut: 'actif', dateInscription: '2024-01-14' },
-    { id: 3, nom: 'Fatou Sall', role: 'tuteur', statut: 'en_attente', dateInscription: '2024-01-13' },
-    { id: 4, nom: 'Omar Ndiaye', role: 'eleve', statut: 'actif', dateInscription: '2024-01-12' }
-  ]);
+  const [utilisateursRecents, setUtilisateursRecents] = useState<any[]>([]);
+
+  useEffect(() => {
+    chargerDonnees();
+  }, []);
+
+  const chargerDonnees = async () => {
+    try {
+      setChargement(true);
+      setErreur(null);
+
+      // Charger les statistiques du dashboard
+      const responseDashboard = await adminAPI.dashboard();
+      if (responseDashboard.success && responseDashboard.stats) {
+        const stats = responseDashboard.stats;
+        setStatistiques({
+          utilisateursTotal: stats.utilisateurs?.total || 0,
+          tuteursActifs: stats.utilisateurs?.tuteurs || 0,
+          elevesActifs: stats.utilisateurs?.eleves || 0,
+          sessionsTotal: stats.sessions?.total || 0,
+          revenusMois: stats.sessions?.revenus_mois || 0,
+          croissanceUtilisateurs: stats.utilisateurs?.nouveaux_mois || 0,
+          tauxSatisfaction: 0 // À calculer depuis les évaluations
+        });
+      }
+
+      // Charger les statistiques détaillées
+      const responseStats = await adminAPI.statistics({ periode: 'mois' });
+      if (responseStats.success && responseStats.stats) {
+        const stats = responseStats.stats;
+        
+        // Préparer les données des graphiques
+        if (stats.evolution_inscriptions) {
+          // Grouper par mois les inscriptions
+          const inscriptionsParMois = stats.evolution_inscriptions.reduce((acc: any, item: any) => {
+            const mois = new Date(item.date).toLocaleDateString('fr-FR', { month: 'short' });
+            if (!acc[mois]) {
+              acc[mois] = { mois, tuteurs: 0, eleves: 0 };
+            }
+            // Note: Il faudrait séparer tuteurs et élèves, pour l'instant on met tout dans eleves
+            acc[mois].eleves += item.total;
+            return acc;
+          }, {});
+          setDonneesGraphiques(prev => ({
+            ...prev,
+            inscriptionsParMois: Object.values(inscriptionsParMois).slice(-6)
+          }));
+        }
+
+        if (stats.evolution_revenus) {
+          const revenusParMois = stats.evolution_revenus.map((item: any) => ({
+            mois: new Date(item.date).toLocaleDateString('fr-FR', { month: 'short' }),
+            revenus: parseFloat(item.total) || 0
+          })).slice(-6);
+          setDonneesGraphiques(prev => ({
+            ...prev,
+            revenusParMois
+          }));
+        }
+      }
+
+      // Charger les utilisateurs récents
+      const responseUsers = await adminAPI.users({ limite: 5 });
+      if (responseUsers.success && responseUsers.utilisateurs) {
+        const users = responseUsers.utilisateurs.data || responseUsers.utilisateurs || [];
+        setUtilisateursRecents(users.slice(0, 4).map((user: any) => ({
+          id: user.id,
+          nom: `${user.prenom} ${user.nom}`,
+          role: user.role,
+          statut: user.actif ? 'actif' : 'suspendu',
+          dateInscription: user.created_at
+        })));
+      }
+
+    } catch (error: any) {
+      console.error('Erreur lors du chargement des données:', error);
+      setErreur(error.message || 'Erreur lors du chargement des données');
+    } finally {
+      setChargement(false);
+    }
+  };
 
   const CarteStatistique = ({ titre, valeur, icone: Icone, couleur, changement, unite = '' }: any) => (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow">
@@ -103,20 +162,45 @@ const TableauBordAdmin: React.FC<TableauBordAdminProps> = ({ onNavigation }) => 
     }
   };
 
+  if (chargement) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="flex items-center space-x-3">
+          <Loader2 className="animate-spin h-8 w-8 text-blue-600" />
+          <span className="text-gray-600 font-medium">Chargement des statistiques...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (erreur) {
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-lg p-6">
+        <p className="text-red-800 font-medium">Erreur: {erreur}</p>
+        <button
+          onClick={chargerDonnees}
+          className="mt-4 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
+        >
+          Réessayer
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* En-tête */}
-      <div className="bg-gradient-to-r from-indigo-50 to-purple-100 rounded-xl p-6 border border-indigo-200">
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">
+      <div className="bg-gradient-to-r from-indigo-50 to-purple-100 rounded-xl p-4 sm:p-6 border border-indigo-200">
+        <h1 className="text-xl sm:text-2xl font-bold text-gray-900 mb-2">
           Tableau de Bord Administrateur 👨‍💼
         </h1>
-        <p className="text-gray-600">
+        <p className="text-sm sm:text-base text-gray-600">
           Vue d'ensemble de la plateforme Kay diague.sn
         </p>
       </div>
 
       {/* Statistiques principales */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         <CarteStatistique
           titre="Utilisateurs Total"
           valeur={statistiques.utilisateursTotal}
@@ -129,21 +213,28 @@ const TableauBordAdmin: React.FC<TableauBordAdminProps> = ({ onNavigation }) => 
           valeur={statistiques.tuteursActifs}
           icone={BookOpen}
           couleur="text-green-600"
-          changement={8.3}
+        />
+        <CarteStatistique
+          titre="Élèves Inscrits"
+          valeur={statistiques.elevesActifs}
+          icone={Users}
+          couleur="text-indigo-600"
         />
         <CarteStatistique
           titre="Sessions Total"
           valeur={statistiques.sessionsTotal}
           icone={TrendingUp}
           couleur="text-orange-600"
-          changement={15.7}
         />
+      </div>
+
+      {/* Statistiques financières */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         <CarteStatistique
           titre="Revenus ce Mois"
-          valeur={statistiques.revenusMois}
+          valeur={statistiques.revenusMois.toLocaleString('fr-FR')}
           icone={DollarSign}
           couleur="text-purple-600"
-          changement={22.1}
           unite=" CFA"
         />
       </div>
@@ -197,21 +288,27 @@ const TableauBordAdmin: React.FC<TableauBordAdminProps> = ({ onNavigation }) => 
         <h3 className="text-lg font-semibold text-gray-900 mb-4">
           Évolution des Revenus
         </h3>
-        <ResponsiveContainer width="100%" height={300}>
-          <LineChart data={donneesGraphiques.revenusParMois}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="mois" />
-            <YAxis />
-            <Tooltip formatter={(value: any) => [`${value.toLocaleString()} CFA`, 'Revenus']} />
-            <Line
-              type="monotone"
-              dataKey="revenus"
-              stroke="#8B5CF6"
-              strokeWidth={3}
-              dot={{ fill: '#8B5CF6', strokeWidth: 2, r: 6 }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+          <ResponsiveContainer width="100%" height={300}>
+            {donneesGraphiques.revenusParMois.length > 0 ? (
+              <LineChart data={donneesGraphiques.revenusParMois}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="mois" />
+                <YAxis />
+                <Tooltip formatter={(value: any) => [`${value.toLocaleString()} CFA`, 'Revenus']} />
+                <Line
+                  type="monotone"
+                  dataKey="revenus"
+                  stroke="#8B5CF6"
+                  strokeWidth={3}
+                  dot={{ fill: '#8B5CF6', strokeWidth: 2, r: 6 }}
+                />
+              </LineChart>
+            ) : (
+              <div className="flex items-center justify-center h-full text-gray-500">
+                Aucune donnée disponible
+              </div>
+            )}
+          </ResponsiveContainer>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

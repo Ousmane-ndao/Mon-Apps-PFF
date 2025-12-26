@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Models\Session;
+use App\Models\Paiement;
 
 class Reservation extends Model
 {
@@ -47,6 +49,12 @@ class Reservation extends Model
         return $this->belongsTo(Cours::class);
     }
 
+    public function paiements()
+    {
+        return $this->hasMany(Paiement::class, 'reference_id')
+                    ->where('type_paiement', 'session');
+    }
+
     // Scopes
     public function scopeEnAttente($query)
     {
@@ -88,7 +96,7 @@ class Reservation extends Model
                $this->date_heure_souhaitee > now()->addHours(24);
     }
 
-    public function confirmer()
+    public function confirmer(): Session
     {
         $this->update([
             'statut' => 'confirmee',
@@ -111,12 +119,26 @@ class Reservation extends Model
             'prix' => $this->prix,
             'notes_eleve' => $this->notes,
         ]);
+
+        return $session;
     }
 
     public function annuler()
     {
         $this->update([
             'statut' => 'annulee',
+            'date_annulation' => now()
+        ]);
+    }
+
+    public function expirer()
+    {
+        if ($this->statut === 'expiree') {
+            return;
+        }
+
+        $this->update([
+            'statut' => 'expiree',
             'date_annulation' => now()
         ]);
     }

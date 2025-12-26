@@ -138,7 +138,9 @@ php artisan test --coverage
 
 ## 📡 API Endpoints
 
-### Authentification
+### ts automatisés
+```
+Authentification
 
 - `POST /api/auth/register` - Inscription
 - `POST /api/auth/login` - Connexion
@@ -244,9 +246,7 @@ backend/
 │   └── migrations/         # Migrations base de données
 ├── routes/
 │   └── api.php            # Routes API
-└── tests/                  # Tests automatisés
-```
-
+└── tests/                  # Tes
 ## 🚀 Déploiement
 
 ### Production

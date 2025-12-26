@@ -12,6 +12,9 @@ use App\Http\Controllers\ReservationController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ReferenceController;
 use App\Http\Controllers\MessageController;
+use App\Http\Controllers\NiveauScolaireController;
+use App\Http\Controllers\DisponibiliteController;
+use App\Http\Controllers\LeconController;
 
 /*
 |--------------------------------------------------------------------------
@@ -35,12 +38,23 @@ Route::middleware('auth:api')->group(function () {
     Route::prefix('auth')->group(function () {
         Route::post('logout', [AuthController::class, 'logout']);
         Route::get('profile', [AuthController::class, 'profile']);
+        Route::put('profile', [AuthController::class, 'updateProfile']);
+        Route::put('password', [AuthController::class, 'changePassword']);
+        Route::post('avatar', [AuthController::class, 'uploadAvatar']);
+    });
+
+    // Notifications
+    Route::prefix('notifications')->group(function () {
+        Route::get('/', [AuthController::class, 'notifications']);
+        Route::get('unread-count', [AuthController::class, 'unreadNotificationsCount']);
+        Route::post('{notification}/read', [AuthController::class, 'markNotificationAsRead'])->where('notification', '[a-f0-9-]+');
+        Route::post('read-all', [AuthController::class, 'markAllNotificationsAsRead']);
     });
 
     // Sessions
     Route::prefix('sessions')->group(function () {
         Route::get('/', [SessionController::class, 'index']);
-        Route::post('/', [SessionController::class, 'store'])->middleware('role:tuteur,admin');
+        Route::post('/', [SessionController::class, 'store'])->middleware('role:tuteur');
         Route::get('{session}', [SessionController::class, 'show']);
         Route::put('{session}', [SessionController::class, 'update'])->middleware('role:tuteur,admin');
         Route::delete('{session}', [SessionController::class, 'destroy'])->middleware('role:tuteur,admin');
@@ -64,6 +78,7 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/', [PaiementController::class, 'store']);
         Route::get('{paiement}/statut', [PaiementController::class, 'verifierStatut']);
         Route::get('export/revenus', [PaiementController::class, 'exporterRevenus'])->middleware('role:tuteur');
+        Route::get('commissions', [PaiementController::class, 'commissionsAdmin'])->middleware('role:admin');
     });
 
     // Tuteurs
@@ -90,6 +105,18 @@ Route::middleware('auth:api')->group(function () {
         Route::get('{cours}', [CoursController::class, 'show']);
         Route::put('{cours}', [CoursController::class, 'update'])->middleware('role:tuteur,admin');
         Route::delete('{cours}', [CoursController::class, 'destroy'])->middleware('role:tuteur,admin');
+        
+        // Routes pour les leçons d'un cours
+        Route::get('{cours}/lecons', [LeconController::class, 'index']);
+        Route::post('{cours}/lecons', [LeconController::class, 'store'])->middleware('role:tuteur,admin');
+    });
+    
+    // Routes pour les leçons (gestion directe)
+    Route::prefix('lecons')->group(function () {
+        Route::get('{lecon}', [LeconController::class, 'show']);
+        Route::put('{lecon}', [LeconController::class, 'update'])->middleware('role:tuteur,admin');
+        Route::delete('{lecon}', [LeconController::class, 'destroy'])->middleware('role:tuteur,admin');
+        Route::post('reorder', [LeconController::class, 'reorder'])->middleware('role:tuteur,admin');
     });
 
     // Réservations
@@ -99,6 +126,7 @@ Route::middleware('auth:api')->group(function () {
         Route::get('{reservation}', [ReservationController::class, 'show']);
         Route::put('{reservation}/confirmer', [ReservationController::class, 'confirmer'])->middleware('role:tuteur');
         Route::put('{reservation}/annuler', [ReservationController::class, 'annuler']);
+        Route::post('{reservation}/paiement', [PaiementController::class, 'payerReservation'])->middleware('role:eleve');
     });
 
     // Messages
@@ -114,12 +142,41 @@ Route::middleware('auth:api')->group(function () {
         Route::get('niveaux', [ReferenceController::class, 'niveaux']);
     });
 
+    // Niveaux scolaires (admin uniquement pour CRUD)
+    Route::prefix('niveaux-scolaires')->group(function () {
+        Route::get('/', [NiveauScolaireController::class, 'index']);
+        Route::get('statistiques', [NiveauScolaireController::class, 'statistiques']);
+        Route::get('{niveauScolaire}', [NiveauScolaireController::class, 'show']);
+        Route::post('/', [NiveauScolaireController::class, 'store'])->middleware('role:admin');
+        Route::put('{niveauScolaire}', [NiveauScolaireController::class, 'update'])->middleware('role:admin');
+        Route::delete('{niveauScolaire}', [NiveauScolaireController::class, 'destroy'])->middleware('role:admin');
+    });
+
+    // Disponibilités des tuteurs
+    Route::prefix('disponibilites')->group(function () {
+        Route::get('/', [DisponibiliteController::class, 'index']);
+        Route::post('/', [DisponibiliteController::class, 'store'])->middleware('role:tuteur');
+        Route::get('verifier', [DisponibiliteController::class, 'verifierDisponibilite']);
+        Route::put('{disponibilite}', [DisponibiliteController::class, 'update'])->middleware('role:tuteur,admin');
+        Route::delete('{disponibilite}', [DisponibiliteController::class, 'destroy'])->middleware('role:tuteur,admin');
+    });
+
     // Routes administrateur
     Route::middleware('role:admin')->prefix('admin')->group(function () {
         Route::get('dashboard', [AdminController::class, 'dashboard']);
         Route::get('utilisateurs', [AdminController::class, 'utilisateurs']);
         Route::get('statistiques', [AdminController::class, 'statistiques']);
         Route::post('export/{type}', [AdminController::class, 'export']);
+        Route::post('utilisateurs/{userId}/toggle-statut', [AdminController::class, 'toggleStatutUtilisateur']);
+        Route::put('utilisateurs/{userId}', [AdminController::class, 'updateUtilisateur']);
+        
+        // Gestion des tuteurs en attente de validation
+        Route::get('tuteurs/en-attente', [AdminController::class, 'tuteursEnAttente']);
+        Route::get('tuteurs/{tuteurId}', [AdminController::class, 'voirTuteur']);
+        Route::get('tuteurs/{tuteurId}/cv', [AdminController::class, 'telechargerCV']);
+        Route::get('tuteurs/{tuteurId}/piece-identite', [AdminController::class, 'telechargerPieceIdentite']);
+        Route::post('tuteurs/{tuteurId}/valider', [AdminController::class, 'validerTuteur']);
+        Route::post('tuteurs/{tuteurId}/rejeter', [AdminController::class, 'rejeterTuteur']);
     });
 });
 

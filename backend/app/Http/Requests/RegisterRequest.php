@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Validation\Rule;
 
 class RegisterRequest extends FormRequest
 {
@@ -17,6 +18,16 @@ class RegisterRequest extends FormRequest
     }
 
     /**
+     * Prepare the data for validation.
+     */
+    protected function prepareForValidation()
+    {
+        // Augmenter le temps d'exécution pour la validation avec fichiers
+        @set_time_limit(120);
+        ini_set('max_execution_time', '120');
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      */
     public function rules(): array
@@ -24,7 +35,7 @@ class RegisterRequest extends FormRequest
         $rules = [
             'nom' => 'required|string|max:255',
             'prenom' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
+            'email' => ['required', 'email', Rule::unique('users', 'email')],
             'password' => 'required|string|min:6|confirmed',
             'telephone' => 'nullable|string|max:20',
             'role' => 'required|in:tuteur,eleve',
@@ -34,8 +45,19 @@ class RegisterRequest extends FormRequest
         if ($this->role === 'tuteur') {
             $rules['presentation'] = 'nullable|string|max:1000';
             $rules['experience'] = 'nullable|string|max:2000';
-            $rules['langues_enseignees'] = 'nullable|array';
-            $rules['niveaux_acceptes'] = 'nullable|array';
+            // Accepter les tableaux (peuvent être null, array, ou string vide)
+            // Le contrôleur normalisera les données
+            $rules['langues_enseignees'] = ['nullable'];
+            $rules['niveaux_acceptes'] = ['nullable'];
+            
+            // Informations professionnelles (optionnelles)
+            $rules['profession'] = 'nullable|string|max:255';
+            $rules['formation_academique'] = 'nullable|string|max:2000';
+            $rules['competences_techniques'] = 'nullable|string|max:2000';
+            
+            // Fichiers (obligatoires)
+            $rules['cv_file'] = 'required|file|mimes:pdf,doc,docx|max:5120'; // 5MB max
+            $rules['piece_identite_file'] = 'required|file|mimes:pdf,jpg,jpeg,png|max:5120'; // 5MB max
         }
 
         // Règles spécifiques pour les élèves

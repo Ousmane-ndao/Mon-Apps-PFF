@@ -17,15 +17,19 @@ class SessionRequest extends FormRequest
         $rules = [
             'titre' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'date_heure_debut' => 'required|date|after:now',
             'duree_minutes' => 'required|integer|min:30|max:240',
             'prix' => 'required|numeric|min:1000',
             'lien_videoconference' => 'nullable|url',
         ];
 
+        // Pour la création, la date doit être dans le futur
         if ($this->isMethod('POST')) {
             $rules['eleve_id'] = 'required|exists:eleves,id';
             $rules['cours_id'] = 'nullable|exists:cours,id';
+            $rules['date_heure_debut'] = 'required|date|after:now';
+        } else {
+            // Pour la modification, la date peut être dans le passé si la session est déjà terminée
+            $rules['date_heure_debut'] = 'required|date';
         }
 
         return $rules;

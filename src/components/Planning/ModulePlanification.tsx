@@ -377,41 +377,43 @@ const ModulePlanification: React.FC<ModulePlanificationProps> = ({ onNavigation 
 
         {/* Vue semaine */}
         {vueCalendrier === 'semaine' && (
-          <div className="grid grid-cols-7 gap-4">
-            {joursSemaine.map((jour, index) => (
-              <div key={index} className="min-h-[200px]">
-                <div className="text-center mb-3">
-                  <p className="text-sm font-medium text-gray-600">
-                    {format(jour, 'EEEE', { locale: fr })}
-                  </p>
-                  <p className="text-lg font-semibold text-gray-900">
-                    {format(jour, 'd')}
-                  </p>
+          <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+            <div className="grid grid-cols-7 gap-2 sm:gap-3 lg:gap-4 min-w-[700px] sm:min-w-0">
+              {joursSemaine.map((jour, index) => (
+                <div key={index} className="min-w-0 flex flex-col min-h-[200px]">
+                  <div className="text-center mb-2 sm:mb-3 flex-shrink-0">
+                    <p className="text-xs sm:text-sm font-medium text-gray-600 truncate">
+                      {format(jour, 'EEE', { locale: fr })}
+                    </p>
+                    <p className="text-base sm:text-lg font-semibold text-gray-900">
+                      {format(jour, 'd')}
+                    </p>
+                  </div>
+                  
+                  <div className="flex-1 space-y-2 min-h-0 overflow-y-auto">
+                    {obtenirSessionsJour(jour).map((session) => (
+                      <div
+                        key={session.id}
+                        onClick={() => voirDetails(session)}
+                        className={`p-2 sm:p-3 rounded-lg border cursor-pointer hover:shadow-md transition-shadow break-words overflow-hidden ${obtenirCouleurStatut(session.statut)}`}
+                      >
+                        <p className="font-medium text-xs sm:text-sm truncate" title={session.titre}>{session.titre}</p>
+                        <p className="text-[10px] sm:text-xs opacity-75 truncate">
+                          {format(session.dateHeure, 'HH:mm')} - {session.duree}min
+                        </p>
+                        <p className="text-[10px] sm:text-xs opacity-75 truncate" title={session.matiere}>{session.matiere}</p>
+                        {session.lienVideo && (
+                          <div className="flex items-center mt-1">
+                            <Video size={10} className="mr-1 flex-shrink-0" />
+                            <span className="text-[10px] sm:text-xs">Vidéo</span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                
-                <div className="space-y-2">
-                  {obtenirSessionsJour(jour).map((session) => (
-                    <div
-                      key={session.id}
-                      onClick={() => voirDetails(session)}
-                      className={`p-3 rounded-lg border cursor-pointer hover:shadow-md transition-shadow ${obtenirCouleurStatut(session.statut)}`}
-                    >
-                      <p className="font-medium text-sm">{session.titre}</p>
-                      <p className="text-xs opacity-75">
-                        {format(session.dateHeure, 'HH:mm')} - {session.duree}min
-                      </p>
-                      <p className="text-xs opacity-75">{session.matiere}</p>
-                      {session.lienVideo && (
-                        <div className="flex items-center mt-1">
-                          <Video size={12} className="mr-1" />
-                          <span className="text-xs">Vidéo</span>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -452,31 +454,33 @@ const ModulePlanification: React.FC<ModulePlanificationProps> = ({ onNavigation 
               </div>
             ) : (
               sessionsFiltrees.map((session) => (
-                <div key={session.id} className="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow cursor-pointer" onClick={() => voirDetails(session)}>
-              <div className="flex items-center justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center space-x-3 mb-2">
-                    <h4 className="font-semibold text-gray-900">{session.titre}</h4>
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${obtenirCouleurStatut(session.statut)}`}>
+                <div key={session.id} className="border border-gray-200 rounded-lg p-3 sm:p-4 hover:shadow-md transition-shadow cursor-pointer" onClick={() => voirDetails(session)}>
+              <div className="flex items-start sm:items-center justify-between gap-3">
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:space-x-3 mb-2 gap-2">
+                    <h4 className="font-semibold text-gray-900 truncate flex-1 min-w-0" title={session.titre}>{session.titre}</h4>
+                    <span className={`px-2 py-1 rounded-full text-xs font-medium flex-shrink-0 self-start ${obtenirCouleurStatut(session.statut)}`}>
                       {session.statut}
                     </span>
                   </div>
                   
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm text-gray-600">
-                    <div className="flex items-center">
-                      <Users size={16} className="mr-2" />
-                      <span>{utilisateurConnecte?.role === 'tuteur' ? session.eleve : session.tuteur}</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 text-sm text-gray-600">
+                    <div className="flex items-center min-w-0">
+                      <Users size={16} className="mr-2 flex-shrink-0" />
+                      <span className="truncate" title={utilisateurConnecte?.role === 'tuteur' ? session.eleve : session.tuteur}>
+                        {utilisateurConnecte?.role === 'tuteur' ? session.eleve : session.tuteur}
+                      </span>
                     </div>
-                    <div className="flex items-center">
-                      <Clock size={16} className="mr-2" />
-                      <span>{format(session.dateHeure, 'dd/MM/yyyy HH:mm')}</span>
+                    <div className="flex items-center min-w-0">
+                      <Clock size={16} className="mr-2 flex-shrink-0" />
+                      <span className="truncate">{format(session.dateHeure, 'dd/MM/yyyy HH:mm')}</span>
                     </div>
-                    <div className="flex items-center">
-                      <MapPin size={16} className="mr-2" />
-                      <span>{session.matiere}</span>
+                    <div className="flex items-center min-w-0">
+                      <MapPin size={16} className="mr-2 flex-shrink-0" />
+                      <span className="truncate" title={session.matiere}>{session.matiere}</span>
                     </div>
-                    <div className="flex items-center">
-                      <span className="font-medium">{session.prix.toLocaleString()} CFA</span>
+                    <div className="flex items-center min-w-0">
+                      <span className="font-medium truncate">{session.prix.toLocaleString()} CFA</span>
                     </div>
                   </div>
                 </div>
@@ -550,7 +554,7 @@ const ModulePlanification: React.FC<ModulePlanificationProps> = ({ onNavigation 
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
                 <div>
                   <p className="text-gray-600">Tuteur</p>
                   <p className="font-medium text-gray-900">{sessionSelectionnee.tuteur}</p>

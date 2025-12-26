@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Bell, User, LogOut, Search, Menu, X } from 'lucide-react';
 import { utiliserAuthentification } from '../../contexts/ContexteAuthentification';
+import NotificationCenter from '../Notifications/NotificationCenter';
+import { notificationsAPI } from '../../lib/api';
 
 interface EnTeteNavigationProps {
   onToggleMenuMobile: () => void;
@@ -14,6 +16,31 @@ const EnTeteNavigation: React.FC<EnTeteNavigationProps> = ({
   const { utilisateurConnecte, seDeconnecter } = utiliserAuthentification();
   const [menuProfilOuvert, setMenuProfilOuvert] = useState(false);
   const [recherche, setRecherche] = useState('');
+  const [notificationsOuvert, setNotificationsOuvert] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (utilisateurConnecte) {
+      chargerUnreadCount();
+      // Rafraîchir toutes les 30 secondes
+      const interval = setInterval(() => {
+        chargerUnreadCount();
+      }, 30000);
+
+      return () => clearInterval(interval);
+    }
+  }, [utilisateurConnecte]);
+
+  const chargerUnreadCount = async () => {
+    try {
+      const response = await notificationsAPI.unreadCount();
+      if (response.success) {
+        setUnreadCount(response.count || 0);
+      }
+    } catch (error: any) {
+      console.error('Erreur chargement nombre notifications:', error);
+    }
+  };
 
   const gererDeconnexion = () => {
     seDeconnecter();
@@ -58,10 +85,31 @@ const EnTeteNavigation: React.FC<EnTeteNavigationProps> = ({
           {/* Actions utilisateur */}
           <div className="flex items-center space-x-4">
             {/* Notifications */}
-            <button className="relative p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-full transition-colors">
-              <Bell size={20} />
-              <span className="absolute top-1 right-1 block h-2 w-2 rounded-full bg-red-400"></span>
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setNotificationsOuvert(!notificationsOuvert)}
+                className="relative p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-full transition-colors"
+              >
+                <Bell size={20} />
+                {unreadCount > 0 && (
+                  <span className="absolute top-0 right-0 block h-5 w-5 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Centre de notifications */}
+              {notificationsOuvert && (
+                <div className="absolute right-0 mt-2 z-50">
+                  <NotificationCenter
+                    onClose={() => {
+                      setNotificationsOuvert(false);
+                      chargerUnreadCount();
+                    }}
+                  />
+                </div>
+              )}
+            </div>
 
             {/* Menu profil */}
             <div className="relative">
